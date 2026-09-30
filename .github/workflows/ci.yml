@@ -56,6 +56,9 @@ jobs:
       - name: Build (prebuild gera openapi.yaml + contracts + tsc)
         run: pnpm build
 
+      - name: openapi.yaml é gerado, nunca escrito à mão (SPEC-TECH II §3.2)
+        run: git diff --exit-code -- openapi.yaml
+
       - name: Testes (domínio + integração dos endpoints)
         run: pnpm test
 
