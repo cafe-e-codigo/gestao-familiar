@@ -18,4 +18,7 @@ backups/
 # Estado do Maestri (não versionar)
 .maestri/
 
+# Estado de ferramentas
+.serena/
+
 # Versionados de propósito: specs/ (fonte única) e sessoes/ (registro/auditoria)
