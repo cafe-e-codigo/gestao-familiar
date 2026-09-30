@@ -98,6 +98,63 @@ const r7Zones = [
   },
 ];
 
+/**
+ * Regra local `zod-fronteira/exigir-decorator-zod` (D5 Opção 1, achado de
+ * arquitetura pós-T5): parâmetro de controller com @Body()/@Query()/@Param() do
+ * @nestjs/common SEM o decorator Zod correspondente = fronteira sem validação —
+ * o payload cru chega ao handler (provado pela Lupa: body lixo → 201). É só
+ * lint, não muda runtime; sem dependência nova (regra definida aqui mesmo).
+ */
+const PARES_ZOD = { Body: "ZodBody", Query: "ZodQuery", Param: "ZodParam" };
+
+/** Nome do decorator tanto em `@X` quanto em `@X(...)`/`@mod.X(...)`. */
+const nomeDoDecorador = (decorador) => {
+  const expressao = decorador.expression;
+  if (expressao.type === "CallExpression") {
+    const alvo = expressao.callee;
+    return alvo.type === "Identifier" ? alvo.name : alvo.property?.name;
+  }
+  return expressao.type === "Identifier" ? expressao.name : expressao.property?.name;
+};
+
+const regraExigirZod = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Exige @ZodBody/@ZodQuery/@ZodParam em todo parâmetro de controller com @Body/@Query/@Param.",
+    },
+    schema: [],
+    messages: {
+      semZod:
+        'Controller "{{classe}}.{{metodo}}": parâmetro "{{parametro}}" com @{{nest}}() sem @{{zod}}() — a validação de fronteira é obrigatória; sem ela o payload cru chega ao handler (SPEC-TECH II §6.1).',
+    },
+  },
+  create(contexto) {
+    const nomesDe = (no) => (no.decorators ?? []).map(nomeDoDecorador);
+    return {
+      MethodDefinition(no) {
+        const classe = no.parent?.parent?.id?.name ?? "(classe)";
+        const metodo = no.key?.name ?? no.key?.value ?? "(metodo)";
+        for (const bruto of no.value?.params ?? []) {
+          const parametro = bruto.type === "AssignmentPattern" ? bruto.left : bruto;
+          if (!parametro || parametro.type !== "Identifier") continue;
+          const nomes = nomesDe(parametro);
+          for (const [nest, zod] of Object.entries(PARES_ZOD)) {
+            if (nomes.includes(nest) && !nomes.includes(zod)) {
+              contexto.report({
+                node: parametro,
+                messageId: "semZod",
+                data: { classe, metodo, parametro: parametro.name, nest, zod },
+              });
+            }
+          }
+        }
+      },
+    };
+  },
+};
+
 export default [
   {
     ignores: [
@@ -210,14 +267,21 @@ export default [
     },
   },
   // Exceção R6: em adapters/http, fetch/axios são permitidos (ponto único da fronteira HTTP).
+  // Aqui também mora a regra local de fronteira Zod (D5 Opção 1, pós-T5).
   {
     files: ["src/adapters/http/**"],
+    plugins: {
+      "zod-fronteira": {
+        rules: { "exigir-decorator-zod": regraExigirZod },
+      },
+    },
     rules: {
       "no-restricted-imports": [
         "error",
         { paths: [{ name: "class-validator", message: R5 }] },
       ],
       "no-restricted-globals": "off",
+      "zod-fronteira/exigir-decorator-zod": "error",
     },
   },
   // Composition root (§3.3: infrastructure importa de todos os lados;
