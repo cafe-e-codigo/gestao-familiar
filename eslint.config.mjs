@@ -2,15 +2,22 @@
 /**
  * Fronteiras hexagonais — prova mecânica de desacoplamento (fitness function).
  *
- * Fonte normativa: SPEC-TECH Seção I §6 (regras nomeadas R1-R6) e matriz §3.3.
+ * Fonte normativa: SPEC-TECH Seção I §6 (regras nomeadas R1-R7) e matriz §3.3.
  * Comando: `pnpm arch:check` = `eslint --max-warnings 0` (exit 1 em violação).
+ *
+ * Decisões do usuário 29/09/2026 (divergência Seção I × Seção II, item (c)):
+ * - D5 — R4 AJUSTADO: @Injectable()/useFactory/DI permitidos em
+ *   src/infrastructure/** E src/adapters/** (guards/pipes do Nest precisam do
+ *   decorator); proibidos em domain/** e application/** (a regra que importa —
+ *   casos de uso/classes puras; binding via useFactory no composition root).
+ * - D6 — R7 NOVA: domain/, application/ e adapters/** não importam
+ *   src/infrastructure/** (composition root só importa os lados — matriz §3.3 L224).
  *
  * Limite honesto (§6): lint impede imports, não impede `eslint-disable` —
  * por isso R3/R4 também valem como regra de code review.
  *
- * Não codificado aqui (fora de R1-R6, que §6 define como "as linhas que o
- * comando impõe"): matriz §3.3 "✗ direto" de adapters→domain e
- * adapters→infrastructure — perguntar ao dono (Vision) se quer como regra.
+ * Ainda não codificado (fora das regras nomeadas): matriz §3.3 "✗ direto" de
+ * adapters→domain — perguntar ao dono (Vision) se quer como regra.
  */
 import js from "@eslint/js";
 import globals from "globals";
@@ -22,11 +29,13 @@ const R1 =
 const R2 =
   "R2 (SPEC-TECH §6): application/ importa só domain/ — nada de contracts/, adapters/, infrastructure, Nest, Zod ou driver.";
 const R4 =
-  "R4 (SPEC-TECH §6): @Injectable()/useFactory/DI wiring só em src/infrastructure/ (composition root única).";
+  "R4 (D5, 29/09/2026): @Injectable()/useFactory/DI só em src/infrastructure/ e src/adapters/ — proibidos em domain/ e application/ (casos de uso/classes puras; binding no composition root).";
 const R5 =
   "R5 (SPEC-TECH §6): class-validator proibido no núcleo — validação de fronteira é Zod em contracts/ (ADR-05).";
 const R6 =
   "R6 (SPEC-TECH §6): fetch/axios fora de adapters/http — fronteira HTTP com ponto único trocável.";
+const R7 =
+  "R7 (D6, 29/09/2026): domain/, application/ e adapters/ não importam src/infrastructure/ — composition root só importa os lados (matriz §3.3, linha 224).";
 
 /** Pacotes proibidos em domain/ e application/ (R1 + R2 + §3.1). */
 const CORE_BANNED = [
@@ -62,26 +71,30 @@ const r3Zones = ADAPTERS.flatMap((from) =>
   })),
 );
 
-/** R1: domain/ não importa nenhuma outra camada (SPEC-TECH §6 R1). */
+/** R1: domain/ não importa nenhuma outra camada (SPEC-TECH §6 R1; via→infra desde D6 é R7). */
 const r1Zones = [
   {
     target: "./src/domain",
-    from: [
-      "./src/application",
-      "./contracts",
-      "./src/adapters",
-      "./src/infrastructure",
-    ],
+    from: ["./src/application", "./contracts", "./src/adapters"],
     message: R1,
   },
 ];
 
-/** R2: application/ só importa domain/ (SPEC-TECH §6 R2). */
+/** R2: application/ só importa domain/ (SPEC-TECH §6 R2; via→infra desde D6 é R7). */
 const r2Zones = [
   {
     target: "./src/application",
-    from: ["./contracts", "./src/adapters", "./src/infrastructure"],
+    from: ["./contracts", "./src/adapters"],
     message: R2,
+  },
+];
+
+/** R7 (D6): composition root é só o topo que importa os lados (matriz §3.3 L224). */
+const r7Zones = [
+  {
+    target: ["./src/domain", "./src/application", "./src/adapters"],
+    from: "./src/infrastructure",
+    message: R7,
   },
 ];
 
@@ -120,7 +133,7 @@ export default [
       "@typescript-eslint/no-unused-vars": "error",
     },
   },
-  // Base de todo src/: R4 (fora da composition root), R5 e R6.
+  // Base de todo src/: R5 (class-validator) e R6 (fetch/axios).
   {
     files: ["src/**"],
     rules: {
@@ -137,6 +150,13 @@ export default [
         "error",
         { name: "fetch", message: R6 },
       ],
+    },
+  },
+  // R4 (D5): DI/decorators proibidos no núcleo puro; permitidos em
+  // src/infrastructure/** (composition root) e src/adapters/** (guards/pipes do Nest).
+  {
+    files: ["src/domain/**", "src/application/**"],
+    rules: {
       "no-restricted-syntax": [
         "error",
         { selector: "Decorator[expression.callee.name='Injectable']", message: R4 },
@@ -145,13 +165,13 @@ export default [
       ],
     },
   },
-  // R1 — domain/
+  // R1 + R7 — domain/
   {
     files: ["src/domain/**"],
     rules: {
       "import/no-restricted-paths": [
         "error",
-        { basePath: import.meta.dirname, zones: r1Zones },
+        { basePath: import.meta.dirname, zones: [...r1Zones, ...r7Zones] },
       ],
       "no-restricted-imports": [
         "error",
@@ -162,13 +182,13 @@ export default [
       ],
     },
   },
-  // R2 — application/
+  // R2 + R7 — application/
   {
     files: ["src/application/**"],
     rules: {
       "import/no-restricted-paths": [
         "error",
-        { basePath: import.meta.dirname, zones: r2Zones },
+        { basePath: import.meta.dirname, zones: [...r2Zones, ...r7Zones] },
       ],
       "no-restricted-imports": [
         "error",
@@ -179,13 +199,13 @@ export default [
       ],
     },
   },
-  // R3 — nenhum adaptador importa outro adaptador
+  // R3 + R7 — nenhum adaptador importa outro adaptador nem a composition root
   {
     files: ["src/adapters/**"],
     rules: {
       "import/no-restricted-paths": [
         "error",
-        { basePath: import.meta.dirname, zones: r3Zones },
+        { basePath: import.meta.dirname, zones: [...r3Zones, ...r7Zones] },
       ],
     },
   },
@@ -201,7 +221,8 @@ export default [
     },
   },
   // Composition root (§3.3: infrastructure importa de todos os lados;
-  // R5 permite class-validator aqui "se o Nest exigir internamente"; R4 vive aqui).
+  // R5 permite class-validator aqui "se o Nest exigir internamente";
+  // D5 mantém @Injectable/useFactory aqui — é o lugar do wiring).
   {
     files: ["src/infrastructure/**"],
     rules: {
@@ -209,7 +230,6 @@ export default [
         "error",
         { patterns: [{ group: ["axios", "axios/*"], message: R6 }] },
       ],
-      "no-restricted-syntax": "off",
     },
   },
 ];
