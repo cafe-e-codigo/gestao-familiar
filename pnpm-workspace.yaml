@@ -1,5 +1,10 @@
-# Workspace do MVP: contracts/ na RAIZ (SPEC-TECH §3.2 + INC-5 + ADR-05).
-# É o ÚNICO workspace do monorepo — domain/application ficam no package único da raiz
-# (ADR-01, opção T1-B; a raiz é implicitamente parte do workspace no pnpm).
+# Workspaces do MVP: contracts/ na RAIZ (SPEC-TECH §3.2 + INC-5 + ADR-05) e
+# web/ (SPA Vue — SPEC-UI §1; SPEC-TECH INC-5 já cita workspace consumidor `web`).
+# domain/application ficam no package único da raiz (ADR-01, opção T1-B; a raiz é
+# implicitamente parte do workspace no pnpm).
 packages:
   - "contracts"
+  - "web"
+allowBuilds:
+  better-sqlite3: true
+  esbuild: true

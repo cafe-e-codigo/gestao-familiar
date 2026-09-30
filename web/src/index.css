@@ -1,0 +1,207 @@
+@import "tailwindcss";
+@import "./assets/fonts/fonts.css"; /* SPEC-UI §3.3 — .woff2 self-hosted */
+
+/*
+ * Design system — porte literal do referencial (SPEC-UI §3, SOMENTE LEITURA):
+ *   tokens  = index.css:6-27  (com as 2 correções de a11y da SPEC-UI §6:
+ *             muted-foreground → zinc-600 (#52525b) para texto [A4]
+ *             ring/foco        → emerald-700 (#047857) [A1])
+ *   estilo  = index.css:67-79 (neobrutalista)
+ *   typo    = index.css:64-66
+ */
+
+:root {
+  --background: #f6f7f1;
+  --foreground: #18181b;
+  --card: #ffffff;
+  --card-foreground: #18181b;
+  --popover: #ffffff;
+  --popover-foreground: #18181b;
+  --primary: #18181b;
+  --primary-foreground: #ffffff;
+  --secondary: #eceee7;
+  --secondary-foreground: #18181b;
+  --muted: #e9ece5;
+  --muted-foreground: #52525b; /* A4 — era #71717a (~4,49:1) */
+  --accent: #a7f3d0;
+  --accent-foreground: #064e3b;
+  --destructive: #fb7185;
+  --destructive-foreground: #4c0519;
+  --border: #18181b;
+  --input: #d8dcd3;
+  --ring: #047857; /* A1 — era #10b981 (~1,5:1 no fundo) */
+  --radius: 0.95rem;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) - 5px);
+  --radius-md: calc(var(--radius) - 3px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  html {
+    background: var(--background);
+  }
+  body {
+    @apply bg-background text-foreground;
+    margin: 0;
+    min-width: 320px; /* A10 — piso de reflow */
+  }
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
+  /* A1 — foco visível global: emerald-700 ~5,1:1 sobre #f6f7f1 */
+  :focus-visible {
+    outline: 3px solid #047857;
+    outline-offset: 2px;
+  }
+}
+
+@layer utilities {
+  .font-display {
+    font-family: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  }
+  .font-body {
+    font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  }
+  .font-mono-num {
+    font-family: "IBM Plex Mono", ui-monospace, "SFMono-Regular", monospace;
+    font-variant-numeric: tabular-nums;
+  }
+  .nb-panel {
+    border: 2px solid #18181b;
+    box-shadow: 5px 5px 0 #18181b;
+  }
+  .nb-button {
+    border: 2px solid #18181b;
+    box-shadow: 3px 3px 0 #18181b;
+    transition:
+      transform 0.14s ease-out,
+      box-shadow 0.14s ease-out,
+      background-color 0.14s ease-out;
+  }
+  .nb-button:hover:not(:disabled) {
+    transform: translate(-1px, -1px);
+    box-shadow: 4px 4px 0 #18181b;
+  }
+  .nb-button:active:not(:disabled) {
+    transform: translate(2px, 2px) scale(0.98);
+    box-shadow: 1px 1px 0 #18181b;
+  }
+  .nb-button:disabled {
+    cursor: not-allowed;
+    opacity: 0.65;
+  }
+  .nb-chip {
+    border: 1.5px solid #18181b;
+    box-shadow: 2px 2px 0 #18181b;
+  }
+  .paper-grid {
+    background-image:
+      linear-gradient(rgba(24, 24, 27, 0.035) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(24, 24, 27, 0.035) 1px, transparent 1px);
+    background-size: 32px 32px;
+  }
+  .grain {
+    position: relative;
+  }
+  .grain::after {
+    content: "";
+    pointer-events: none;
+    position: absolute;
+    inset: 0;
+    opacity: 0.06;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.38'/%3E%3C/svg%3E");
+    mix-blend-mode: multiply;
+  }
+  .animate-rise {
+    animation: rise 0.45s cubic-bezier(0.23, 1, 0.32, 1) both;
+  }
+  .animate-rise-2 {
+    animation: rise 0.45s 0.06s cubic-bezier(0.23, 1, 0.32, 1) both;
+  }
+  .animate-rise-3 {
+    animation: rise 0.45s 0.12s cubic-bezier(0.23, 1, 0.32, 1) both;
+  }
+  /* A8 — skip-link */
+  .skip-link {
+    position: absolute;
+    left: -9999px;
+    top: 0;
+    z-index: 60;
+  }
+  .skip-link:focus {
+    left: 1rem;
+    top: 1rem;
+    background: #ffffff;
+    padding: 0.6rem 1rem;
+    border: 2px solid #18181b;
+    box-shadow: 3px 3px 0 #18181b;
+    font-weight: 700;
+    font-size: 0.875rem;
+  }
+  /* estados de carregamento (skelêtone do próprio layout) */
+  .skeleton {
+    background: linear-gradient(90deg, #e9ece5 25%, #f6f7f1 50%, #e9ece5 75%);
+    background-size: 200% 100%;
+    animation: shimmer 1.4s linear infinite;
+    border-radius: 0.5rem;
+  }
+  @keyframes shimmer {
+    from {
+      background-position: 200% 0;
+    }
+    to {
+      background-position: -200% 0;
+    }
+  }
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(10px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+}
+
+/* A6 — motion */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
