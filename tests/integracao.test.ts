@@ -9,6 +9,7 @@ import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
+import { resumoSchema } from "@orcamento-familiar/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   AuthCasos,
@@ -348,8 +349,11 @@ describe("aplicação — DDL real + casos de uso", () => {
       qtdPendente: 1,
       qtdAtrasado: 1,
     });
-    // atrasadosGlobais = global, sem filtro de tipo (SPEC-PROD §2.1).
-    expect(resumo.atrasadosGlobais).toEqual({ totalCents: 5000, desde: "2026-09-01" });
+    // atrasadosGlobais = global, sem filtro de tipo (SPEC-PROD §2.1); `desde`
+    // é YYYY-MM (contrato relatorios.ts:44 + spec:656), não a data cheia de MIN.
+    expect(resumo.atrasadosGlobais).toEqual({ totalCents: 5000, desde: "2026-09" });
+    // Conformidade: o objeto inteiro passa no Zod publicado (e2e pre-T5).
+    expect(() => resumoSchema.parse(resumo)).not.toThrow();
   });
 
   it("R2-amend: pago não edita nem exclui; desfazer pagamento libera", async () => {
@@ -384,6 +388,11 @@ describe("aplicação — DDL real + casos de uso", () => {
 
     await lancamentos.desfazerPagamento(ator, idPendente);
     await expect(lancamentos.remover(ator, idPendente)).resolves.toBeUndefined();
+
+    // Contrato: sem atrasados => total 0 e desde null (relatorios.ts:38).
+    const resumoSemAtrasados = await relatorios.resumo(ator);
+    expect(resumoSemAtrasados.atrasadosGlobais).toEqual({ totalCents: 0, desde: null });
+    expect(() => resumoSchema.parse(resumoSemAtrasados)).not.toThrow();
   });
 
   it("FK: conta em uso → 409; lançamento em conta inexistente → 404", async () => {

@@ -332,6 +332,12 @@ export class LancamentoRepositorioSqlite implements LancamentoRepositorio {
       )
       .get(ownerId, hoje) as { desde: string | null; total: number };
 
+    // Contrato publicado (contracts/src/relatorios.ts:44) exige `YYYY-MM` — o
+    // shape da spec (SPEC-TECH:656 "desde": "2026-07") e o alerta R1a da UI são
+    // por mês; a query canônica §3.2-c devolve MIN(data) com data cheia, então
+    // trunca no mês aqui. Sem atrasados (MIN = NULL) segue `desde: null`.
+    const desdeMes = globais.desde?.slice(0, 7) ?? null;
+
     return {
       saldo: {
         disponivelCents: inicial + somaDelta(true),
@@ -348,7 +354,7 @@ export class LancamentoRepositorioSqlite implements LancamentoRepositorio {
         qtdPendente: porStatus.qtd_pendente,
         qtdAtrasado: porStatus.qtd_atrasado,
       },
-      atrasadosGlobais: { totalCents: globais.total, desde: globais.desde },
+      atrasadosGlobais: { totalCents: globais.total, desde: desdeMes },
     };
   }
 }
