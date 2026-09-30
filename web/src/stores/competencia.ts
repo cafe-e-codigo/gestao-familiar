@@ -1,4 +1,5 @@
 import { defineStore } from "pinia";
+import { useDate } from "@/composables/useDate";
 
 /**
  * SPEC-TECH §5.5 / SPEC-UI §5.4 — regex de competência do cliente.
@@ -11,11 +12,9 @@ export function ehCompetenciaValida(valor: unknown): valor is string {
   return typeof valor === "string" && RE_COMPETENCIA.test(valor);
 }
 
+/** INV-A.4 — relógio do cliente isolado em `useDate`; daqui só sai `'YYYY-MM'`. */
 function mesAtual(): string {
-  const agora = new Date();
-  const ano = String(agora.getFullYear()).padStart(4, "0");
-  const mes = String(agora.getMonth() + 1).padStart(2, "0");
-  return `${ano}-${mes}`;
+  return useDate().hojeCalendario().slice(0, 7);
 }
 
 /**
