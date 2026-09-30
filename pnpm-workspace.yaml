@@ -1,0 +1,5 @@
+# Workspace do MVP: contracts/ na RAIZ (SPEC-TECH §3.2 + INC-5 + ADR-05).
+# É o ÚNICO workspace do monorepo — domain/application ficam no package único da raiz
+# (ADR-01, opção T1-B; a raiz é implicitamente parte do workspace no pnpm).
+packages:
+  - "contracts"

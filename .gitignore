@@ -1,0 +1,21 @@
+# Dependências e build
+node_modules/
+dist/
+
+# Segredos / ambiente (SPEC-TECH IV §6 versiona só o .env.example)
+.env
+.env.*
+!.env.example
+
+# Runtime: dados e backups (SPEC-TECH IV — bind ./backups, arquivo SQLite)
+data/
+backups/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Estado do Maestri (não versionar)
+.maestri/
+
+# Versionados de propósito: specs/ (fonte única) e sessoes/ (registro/auditoria)

@@ -1,0 +1,103 @@
+<mxfile host="app.diagrams.net" agent="Vision — O Grande Conselho, sessão 0007" version="24.7.7" type="device">
+  <diagram id="c4-nivel3-componentes" name="C4 Nível 3 — Componentes">
+    <mxGraphModel adaptiveColors="auto" dx="1600" dy="1200" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1850" pageHeight="1200" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="ttl" value="&lt;b&gt;C4 Nível 3 — Componentes e fronteiras hexagonais&lt;/b&gt; (forma = Cockburn, enforcement = regra de dependência, conteúdo = DDD tático — SPEC-TECH §3.1) · contrato normativo: SPEC-TECH Seção I §§3–6; &lt;b&gt;autoridade = matriz de fronteiras §3.3&lt;/b&gt;" style="text;html=1;align=left;verticalAlign=middle;fontSize=15;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="10" width="1770" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell id="sys" value="&lt;b&gt;Orçamento Familiar (MVP)&lt;/b&gt; — compose: web + api (package único ADR-01/T1-B; nenhum código de domínio fora destas fronteiras)" style="swimlane;startSize=30;fillColor=#f5f5f5;strokeColor=#666666;html=1;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="40" y="60" width="1440" height="860" as="geometry"/>
+        </mxCell>
+        <mxCell id="web" value="&lt;b&gt;SPA Vue (web)&lt;/b&gt; — SPEC-UI (Spidey): consome o DTO do servidor, nunca soma itens no front&lt;br&gt;R6: fetch/axios só no módulo único de API" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingTop=2;fillColor=#ffe6cc;strokeColor=#d79b00;" vertex="1" parent="sys">
+          <mxGeometry x="30" y="60" width="210" height="150" as="geometry"/>
+        </mxCell>
+        <mxCell id="contracts" value="&lt;b&gt;contracts/ (workspace da raiz — ADR-05)&lt;/b&gt;&lt;br&gt;schemas Zod = fonte única do contrato; front: &lt;i&gt;import type&lt;/i&gt; (z.infer), sem geração no dev loop; openapi.yaml = artefato gerado na build; R5: class-validator proibido" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingTop=2;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="sys">
+          <mxGeometry x="30" y="240" width="210" height="240" as="geometry"/>
+        </mxCell>
+        <mxCell id="api" value="&lt;b&gt;api NestJS — src/&lt;/b&gt; (Nest entra só como adaptador de entrada + composition root — SPEC-TECH §1)" style="swimlane;startSize=30;fillColor=#e8f4f8;strokeColor=#6c8ebf;html=1;fontSize=13;" vertex="1" parent="sys">
+          <mxGeometry x="280" y="50" width="1130" height="790" as="geometry"/>
+        </mxCell>
+        <mxCell id="http" value="&lt;b&gt;adapters/http/&lt;/b&gt; — controllers, mappers, exception filter (RFC 9457), pipes Zod na fronteira — &lt;b&gt;adaptador de ENTRADA&lt;/b&gt; (Seção II §2). R3: fala só com casos de uso/portas — nunca com persistence/" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingTop=2;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="api">
+          <mxGeometry x="30" y="50" width="220" height="200" as="geometry"/>
+        </mxCell>
+        <mxCell id="auth" value="&lt;b&gt;adapters/auth/&lt;/b&gt; — guard de sessão, cookie, Argon2id — implementa a porta AuthGateway (não usa RequestService do Nest no domínio)" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingTop=2;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="api">
+          <mxGeometry x="30" y="270" width="220" height="150" as="geometry"/>
+        </mxCell>
+        <mxCell id="infraad" value="&lt;b&gt;adapters/infra/&lt;/b&gt; — healthz fora do hexagonal e fora de caso de uso (ADR-09: SELECT 1 pela porta) · Clock de sistema (implementa a porta Clock)" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingTop=2;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="api">
+          <mxGeometry x="30" y="440" width="220" height="150" as="geometry"/>
+        </mxCell>
+        <mxCell id="core" value="&lt;b&gt;NÚCLEO HEXAGONAL — TypeScript puro&lt;/b&gt;: zero import de @nestjs/* · class-validator · Zod · driver de banco (matriz §3.3). &lt;b&gt;Nenhuma seta de domínio para framework — a ausência de seta É a regra (R1/R2)&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingTop=4;fillColor=#d5e8d4;strokeColor=#82b366;strokeWidth=2;container=1;pointerEvents=0;" vertex="1" parent="api">
+          <mxGeometry x="300" y="50" width="500" height="580" as="geometry"/>
+        </mxCell>
+        <mxCell id="app" value="&lt;b&gt;application/ — casos de uso + &lt;/b&gt;5 portas P0 (LancamentoRepositorio · ContaRepositorio · CategoriaRepositorio · AuthGateway · Clock), todas &lt;i&gt;Promise&lt;T&gt;&lt;/i&gt; desde a migração 1 (ADR-02). &lt;b&gt;Único componente que escreve estado&lt;/b&gt; (regra R3/ADR-07 — seam de mutação). ownerId é parâmetro de porta (ADR-04)" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingTop=2;fillColor=#ffffff;strokeColor=#82b366;" vertex="1" parent="core">
+          <mxGeometry x="30" y="130" width="440" height="230" as="geometry"/>
+        </mxCell>
+        <mxCell id="dom" value="&lt;b&gt;domain/ — entidades&lt;/b&gt; (Lancamento, Conta, Categoria), VOs (Dinheiro = centavos inteiros, Competencia), invariantes, erros de domínio, linguagem ubíqua. &lt;b&gt;Sem decorator (R1)&lt;/b&gt; — R3: nenhuma escrita de estado acontece aqui" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingTop=2;fillColor=#ffffff;strokeColor=#82b366;" vertex="1" parent="core">
+          <mxGeometry x="30" y="390" width="440" height="160" as="geometry"/>
+        </mxCell>
+        <mxCell id="persist" value="&lt;b&gt;adapters/persistence/&lt;/b&gt; — implementa as portas (mappers linha ↔ agregado, não ORM). &lt;b&gt;Único dono do driver&lt;/b&gt; better-sqlite3 encapsulado (matriz §3.3); colunas são assunto daqui + migrações (dono Strange)" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingTop=2;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="api">
+          <mxGeometry x="840" y="50" width="260" height="210" as="geometry"/>
+        </mxCell>
+        <mxCell id="comproot" value="&lt;b&gt;infrastructure/ — composition root&lt;/b&gt;: main.ts, módulos Nest (agrupamento de rotas), providers (tokens → implementações), config/env fail-fast, boot checks. &lt;b&gt;Único lugar com @Injectable()/tokens de DI (regra R4)&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=6;spacingTop=2;fillColor=#ffe6cc;strokeColor=#d79b00;strokeWidth=2;" vertex="1" parent="api">
+          <mxGeometry x="300" y="650" width="800" height="130" as="geometry"/>
+        </mxCell>
+        <mxCell id="e_web_http" value="HTTP /api/* — via única (R6)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeWidth=2;" edge="1" parent="sys" source="web" target="http">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e_web_ct" value="import type + schemas Zod (ADR-05)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;dashed=1;endArrow=classic;" edge="1" parent="sys" source="web" target="contracts">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e_ct_http" value="validação na fronteira (Zod, R5)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;" edge="1" parent="sys" source="contracts" target="http">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e_http_app" value="comandos → casos de uso (R3)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeWidth=2;" edge="1" parent="api" source="http" target="app">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e_auth_app" value="AuthGateway (porta)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;" edge="1" parent="api" source="auth" target="app">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e_infra_app" value="Clock (porta)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;" edge="1" parent="api" source="infraad" target="app">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e_p_app" value="portas implementadas (ADR-02)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeWidth=2;" edge="1" parent="api" source="persist" target="app">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e_a_d" value="agregados / invariantes" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeWidth=2;" edge="1" parent="core" source="app" target="dom">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e_cr1" value="DI wiring (R4) — porta → implementação" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;dashed=1;endArrow=classic;strokeColor=#d79b00;" edge="1" parent="api" source="comproot" target="app">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e_cr2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;dashed=1;endArrow=classic;strokeColor=#d79b00;" edge="1" parent="api" source="comproot" target="http">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e_cr3" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;dashed=1;endArrow=classic;strokeColor=#d79b00;" edge="1" parent="api" source="comproot" target="persist">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="sqlite" value="&lt;b&gt;Arquivo SQLite&lt;/b&gt; (DATABASE_URL)&lt;br&gt;trocar para PostgreSQL = &lt;b&gt;troca de adaptador&lt;/b&gt;, não refactor de domínio (ADR-02 + ADR-10) — a métrica que valida o desenho" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=14;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1">
+          <mxGeometry x="1560" y="150" width="230" height="160" as="geometry"/>
+        </mxCell>
+        <mxCell id="e_p_db" value="driver — só aqui fala com o banco" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeWidth=2;" edge="1" parent="1" source="persist" target="sqlite">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="ops" value="&lt;b&gt;Operação — Docker/Compose + comandos pnpm (fora do hexagonal)&lt;/b&gt;&lt;br&gt;compose up --build --wait (one-shot de migração antes da api) · pnpm db:backup (snapshot antes de TODA migração, retenção 5) · pnpm db:migrate · pnpm arch:check · GET /healthz/live | /healthz/ready (Docker healthcheck consome /ready)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;" vertex="1" parent="1">
+          <mxGeometry x="40" y="950" width="560" height="180" as="geometry"/>
+        </mxCell>
+        <mxCell id="boot" value="&lt;b&gt;Boot / modo 3 — INC-7 FECHADA (Lex, 29/09)&lt;/b&gt;&lt;br&gt;pnpm db:seed &lt;b&gt;reusa o MESMO caso de uso de primeiro-acesso&lt;/b&gt; — transação única (usuário + categorias padrão): é nela que GET /categorias devolve a lista e GET /auth/status vira configurado=true (fecha C11)&lt;br&gt;1ª conta NÃO nasce no seed: saldo inicial = ato do usuário (POST /contas) · produção = boot → onboarding R8, sem rodar seed" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;" vertex="1" parent="1">
+          <mxGeometry x="630" y="950" width="560" height="180" as="geometry"/>
+        </mxCell>
+        <mxCell id="arch" value="&lt;b&gt;pnpm arch:check — a regra visível (SPEC-TECH §6)&lt;/b&gt; — eslint --max-warnings 0 (exit 1 em violação; fitness function, não promessa)&lt;br&gt;&lt;b&gt;R1&lt;/b&gt; domain/ não importa nada (application, contracts, adapters, infrastructure, @nestjs/*, class-validator, Zod, driver) · &lt;b&gt;R2&lt;/b&gt; application/ importa só domain/ · &lt;b&gt;R3&lt;/b&gt; nenhum adaptador importa outro (http/auth ↛ persistence — seam de mutação, ADR-07) · &lt;b&gt;R4&lt;/b&gt; @Injectable()/DI só em infrastructure/ · &lt;b&gt;R5&lt;/b&gt; class-validator proibido em todo src/ · &lt;b&gt;R6&lt;/b&gt; fetch/axios só em adapters/http + módulo de API do front" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff9e6;strokeColor=#d6b656;strokeWidth=2;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;" vertex="1" parent="1">
+          <mxGeometry x="1220" y="950" width="570" height="180" as="geometry"/>
+        </mxCell>
+        <mxCell id="e_ops_sys" value="sobe web + api (+ migração one-shot)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;dashed=1;endArrow=classic;strokeColor=#d79b00;" edge="1" parent="1" source="ops" target="sys">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="not1" value="Matriz de fronteiras (autoridade): SPEC-TECH.md:214-228 · direção das dependências: SPEC-TECH.md:267-282 — &lt;b&gt;nenhuma seta volta&lt;/b&gt;; o front conversa com o sistema só por HTTP e por import type de contracts/ (ADR-05). Setas tracejadas laranja = fiação de DI (existe só em infrastructure/). Sem CI na spec: o comando falha quando alguém roda, não quando esquece (risco assumido, §8)." style="text;html=1;align=left;verticalAlign=top;spacing=6;" vertex="1" parent="1">
+          <mxGeometry x="40" y="1145" width="1750" height="50" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

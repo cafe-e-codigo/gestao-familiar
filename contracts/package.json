@@ -1,0 +1,6 @@
+{
+  "name": "@orcamento-familiar/contracts",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Schemas Zod — fonte única do contrato front↔back (SPEC-TECH §5.4, ADR-05, INC-5)"
+}
