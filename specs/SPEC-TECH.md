@@ -31,7 +31,7 @@ verificabilidade listados são **contrato**, não infraestrutura.
 
 - **§0** — Composição, incoerências da integração (§0.2), registro unificado de ADRs (§0.3)
 - **Seção I (Vision)** — arquitetura, C4 nível 1 em texto, matriz de fronteiras, DDD→Nest,
-  contratos entre camadas, `arch:check` (R1-R6), ADR-01..10, riscos/evolução
+  contratos entre camadas, `arch:check` (R1-R7), ADR-01..10, riscos/evolução
 - **Seção II (Stark)** — fronteira adapter×domínio, fonte única de contrato (Zod→OpenAPI),
   módulos, formatos e convenções, validação, erros, endpoints P0/P1/P2, auth, verificabilidade
 - **Seção III (Strange)** — decisões canônicas D1-D16, modelo (DDL P0), consultas e asserções,
@@ -60,6 +60,7 @@ arquitetura; as materiais são de **backup**.
 | **INC-12** | Parâmetro de competência no P0: PROD escrevia `?mes=` (`SPEC-PROD.md:111` antigo) × contrato `?m=` (II §5.5, regex) | SPEC-PROD §2.4 × II §5.5 | **RESOLVIDA (29/09) — Lex corrigiu na SPEC-PROD.** A linha do P0 em §2.4 agora escreve `GET /relatorios/resumo?m=` (`SPEC-PROD.md:115`), idêntico a II §5.5 e a `SPEC-UI.md:283`. review-tech C8 fechado; não há mais ponteiro inter-spec pendente. |
 | **INC-13** | `/limites`: DDL `orcamento` por (ano, mês) (III §2.2) × "limite é permanente/vigente, não instância por mês" (`SPEC-PROD.md:142`, R4 `:95`) | III §2.2 × SPEC-PROD R4 | **RESOLVIDA por produto (Lex, 29/09 — review-tech C9): ACEITO o modelo do integrador** — linha única por `(usuario_id, categoria_id)` com `limite_centavos` + timestamps, **sem** colunas `ano`/`mes`; tabela `orcamento` nasce só na migração P1. Gravado em `SPEC-PROD.md` R4 (§2.2) com a consequência explícita: **histórico não versiona o limite** (julho é avaliado com o limite vigente; versionamento = fase 2). Strange avisada para ajustar a moldura DDL desta §2.2 (`SPEC-TECH.md` bloco P1) e `spec-tech-strange.md:156-166` — bloco **marcado com a decisão** nesta passada. |
 | **INC-14** | Alerta global sem campo de valor global: `porStatus.atrasadoCents` por competência + `saida` (III §3.2-c) × `atrasadoDesde` global sem tipo (idem) × consumo da UI "R$ X atrasados desde" (`SPEC-UI.md:121,374`) | III §3.2-c × II §8 × SPEC-PROD:80,87 | **RESOLVIDA nesta passada (review-tech C1 + decisão de Lex 29/09):** campo **`atrasadosGlobais {totalCents, desde}`** no shape do resumo (II §8), escopo idêntico ao antigo `atrasadoDesde` (global, **sem filtro de `tipo`** — SPEC-PROD §2.1 literal; absorve o campo `atrasadoDesde` top-level, fonte única). `porStatus.atrasadoCents` permanece por competência + `saida` (base dos cards, G2 ratificada). Query SUM+MIN em III §3.2-c; Stark publica no Zod/openapi. |
+| **INC-15** | Composition root: Seção I põe `main.ts`/`app.module.ts` em `src/infrastructure/` com `@Injectable()` só em `infrastructure/**` (I §3.2, árvore linha 205 · I §6 R4, linha 376) × Seção II põe `main.ts`/`app.module.ts` no topo de `src/` com `@Injectable()` em `app.module.ts`/adaptadores (II §2, árvore linhas 481-482 · regra 3, linha 496) | I §3.2/§6 × II §2 | **RESOLVIDA por ownership de fronteiras (§0.2-1) + decisão do usuário (29/09/2026, sessão 0008 — mesmo padrão das INC-5/INC-6):** composition root = **`src/infrastructure/`** (Seção I vence; a árvore da Seção II com `main.ts`/`app.module.ts` no topo de `src/` é reconciliada como **árvore divergente**, como a INC-5 fez com `contracts/`). **R4 AJUSTADO (§6):** `@Injectable()`/tokens de DI/`useFactory` permitidos em `src/infrastructure/**` **E** `src/adapters/**` (guards/pipes do Nest); **proibidos em `domain/**` e `application/**`** (binding via `useFactory` no composition root permanece). **NOVA REGRA R7 (§6):** nenhum import de `src/infrastructure/**` vindo de `domain/`, `application/` ou `adapters/**` (matriz §3.3). A linha II:496 passa a ser compatível com o R4 ajustado (`app.module` vive em `infrastructure/`). |
 
 **Coerções verificadas e confirmadas (sem conflito):** dinheiro em centavos (I ADR-03 · II §5.1 ·
 III D1) · portas `Promise` (I ADR-02 · III §6) · `usuario_id NOT NULL` + `Actor` na porta (I ADR-04 ·
@@ -179,7 +180,7 @@ novo, não premissa escondida).
 | `domain/` | Entidades, value objects, invariantes, erros de domínio, linguagem ubíqua. **TS puro.** | Não importa **nada** das outras camadas nem de framework/DB/validador. |
 | `application/` | Casos de uso (funções/serviços puros) + **portas** (interfaces de repositório, `AuthGateway`, `Clock`). | Importa `domain/` **e nada mais** (nem Nest, nem Zod, nem driver, nem `contracts/`). |
 | `adapters/` | `http/` (controllers, guards, mappers, filters), `persistence/` (implementação das portas), `cli/`/`process/` (migração/seed quando forem código). | Importa `application/` (portas) e o framework/recurso; **nunca** um adapter importa outro de lado oposto sem passar pela aplicação (ver §6). |
-| `infrastructure/` (composition root) | `main.ts`, módulos Nest, `providers` (tokens → implementações), config/env, boot checks. | **Único** lugar com `@Injectable()`, tokens de DI e imports de todos os lados. |
+| `infrastructure/` (composition root) | `main.ts`, módulos Nest, `providers` (tokens → implementações), config/env, boot checks. | **Único** lugar com imports de todos os lados; ~~`@Injectable()`, tokens de DI só aqui~~ **`@Injectable()`/tokens de DI/`useFactory` permitidos também em `adapters/**` (R4 ajustado — INC-15, 29/09/2026), proibidos em `domain/**`/`application/**`**. |
 
 O hexágono de Cockburn é a **forma** dessas fronteiras (portas de entrada = `http/` + futuros
 adaptadores de entrada; portas de saída = `persistence/` + saídas futuras), não uma quarta camada.
@@ -259,8 +260,9 @@ P0 porque o segundo consumidor **hoje** existe na fronteira de contrato (api + w
   `application/`.
 - **Guard → adaptador de entrada** que depende da porta `AuthGateway` (sessão), não de
   `RequestService` do Nest no domínio. `@CurrentUser()`/decorator de request vive em `http/`.
-- **Provider/DI → composition root única.** Tokens de DI e `@Injectable()` só em
-  `infrastructure/` (verificado por lint, §6 R4). O `main.ts`/módulo monta: porta → implementação.
+- **Provider/DI → composition root única.** Tokens de DI e `@Injectable()` ~~só em
+  `infrastructure/`~~ **permitidos em `infrastructure/**` e `adapters/**`, proibidos em
+  `domain/**`/`application/**` (INC-15, 29/09/2026)** (verificado por lint, §6 R4). O `main.ts`/módulo monta: porta → implementação.
 - **Pipe/ValidationPipe → Zod na fronteira** (`contracts/`), não `class-validator`. Erros de
   validação → 400/422 com contrato de erro (§5.5).
 - **Módulo Nest → agrupamento de rotas**, não de domínio. Um módulo `LancamentosModule` contém o
@@ -373,9 +375,10 @@ violação). Config: dono **Stark**; regras/matriz: dono **Vision** (§3.3).
 | **R1** | `domain/` não importa: `application/`, `contracts/`, `adapters/**`, `infrastructure/**`, `@nestjs/*`, `class-validator`, `class-transformer`, Zod, driver (`better-sqlite3`, `kysely`). | Diretriz fixa 4; matriz da mesa. |
 | **R2** | `application/` não importa: `contracts/`, `adapters/**`, `infrastructure/**`, `@nestjs/*`, `class-validator`, driver. (Importa `domain/` — único vizinho.) | Idem. |
 | **R3** | **Nenhum adaptador importa outro adaptador:** `adapters/http/**` e `adapters/auth/**` não importam `adapters/persistence/**` nem repositório algum — controllers e guards falam **só** com casos de uso/portas do `application/`; escrita de estado exclusivamente via `application/`. | **Veredito do confronto A1 (Lex ACEITO, opção a)** — fecha o "seam de mutação centralizada": retrofit do guard de fechamento passa a ser enumerável, não estimativa cega. |
-| **R4** | `@Injectable()`, tokens de DI e `useFactory` só em `infrastructure/**` (composition root única). | Posição §1; dúvidas fechadas com Stark. |
+| **R4** | ~~`@Injectable()`, tokens de DI e `useFactory` só em `infrastructure/**` (composition root única).~~ **AJUSTADO (INC-15, decisão do usuário 29/09/2026): `@Injectable()`, tokens de DI e `useFactory` permitidos em `infrastructure/**` (composition root) E `adapters/**` (guards/pipes do Nest); proibidos em `domain/**` e `application/**`** — binding via `useFactory` no composition root permanece. | Posição §1; dúvidas fechadas com Stark; **ajuste INC-15 (29/09/2026)**. |
 | **R5** | `class-validator` proibido em todo `src/` exceto `infrastructure/` (se o Nest exigir internamente); validação de fronteira = Zod em `contracts/`. | ADR-05 + §5.4. |
 | **R6** | `fetch`/`axios` fora de `adapters/http` e do módulo de API do front proibido — fronteira HTTP com ponto único trocável. | Compromisso com Spidey (`rodada1-spidey.md`). |
+| **R7** | **NOVA (INC-15, decisão do usuário 29/09/2026):** nenhum import de `src/infrastructure/**` vindo de `domain/`, `application/` ou `adapters/**` — a matriz §3.3 já marca ✗ nessas células; coerente com a Seção II regra 3 (linha 496): com o R4 ajustado, `app.module.ts` vive em `src/infrastructure/`. | INC-15; matriz §3.3. |
 
 **Limite honesto do enforcement (dito, não escondido):** lint impede imports, não impede
 `eslint-disable` pontual — por isso R3 e R4 aparecem também nesta spec como regra de code review
@@ -390,7 +393,7 @@ Formato Nygard (*Documenting Architecture Decisions*, 2007): contexto → decis�
 
 | ADR | Contexto | Decisão | Consequência |
 |---|---|---|---|
-| **ADR-01 — Monolito modular com núcleo hexagonal puro (T1-B)** | Diretriz fixa 4 exige domínio desacoplado; tooling de workspaces no dia 1 é caro para MVP single-user. | `src/` único com fronteira imposta por lint; `packages/` só se houver segundo consumidor do domínio (mover dir = 1 comando). Exceção: `contracts/` é workspace desde o P0 (ADR-05). | Troca de framework = trocar adaptador. Risco: convenção contornável por `eslint-disable` — mitigado por R1-R6 + revisão. |
+| **ADR-01 — Monolito modular com núcleo hexagonal puro (T1-B)** | Diretriz fixa 4 exige domínio desacoplado; tooling de workspaces no dia 1 é caro para MVP single-user. | `src/` único com fronteira imposta por lint; `packages/` só se houver segundo consumidor do domínio (mover dir = 1 comando). Exceção: `contracts/` é workspace desde o P0 (ADR-05). | Troca de framework = trocar adaptador. Risco: convenção contornável por `eslint-disable` — mitigado por R1-R7 + revisão. |
 | **ADR-02 — Portas assíncronas desde a migração 1 (T3-A)** | SQLite (`better-sqlite3`) é síncrono; Postgres é assíncrono. | Todas as portas devolvem `Promise<T>`; driver é detalhe do adaptador. | `await` propagado (custo irrisório em ~8 casos de uso); troca de banco sem refactor transversal. |
 | **ADR-03 — Dinheiro em centavos + coluna `moeda`** | pt-BR/R$ (`briefing.md:25`); float é erro clássico em financeiro. | INTEGER centavos em todas as camadas; formatação `Intl.NumberFormat('pt-BR')` só no front. | Zero arredondamento no núcleo; conversão futura multi-moeda não mexe em esquema (moeda já existe). |
 | **ADR-04 — `ownerId` + escopo por dono desde a migração 1 (T6-A)** | `briefing.md:23` manda "prever multiusuário sem criar dívida" (D4). | 1 coluna + parâmetro de porta desde a migração 1; escopo mora no application, não em guard global. | Migração futura = backfill; sem mecanismo órfão (lição 0006). |
@@ -433,7 +436,7 @@ single-user não exercita contenção de concorrência (ok para o escopo).
 - **C4 níveis 1 e 3 em `.drawio`** — **ENTREGUE (pós-conselho, 29/09):**
   `specs/diagrams/c4-nivel1-contexto.drawio` (atores/externos/trust boundary, fiel ao texto
   desta §2) e `specs/diagrams/c4-nivel3-componentes.drawio` (fronteiras hexagonais + matriz
-  §3.3 + `arch:check` R1–R6 + boot INC-7). XML validado e aberto no draw.io (export PNG).
+  §3.3 + `arch:check` R1–R7 + boot INC-7). XML validado e aberto no draw.io (export PNG).
 - Nenhuma dúvida de arquitetura ABERTA restante: as 8 da rodada 1/2 estão fechadas e os 4 ataques
   recebidos na rodada 3 foram ACEITOS (`rodada3-vision.md` §2; Sala linhas 18-20).
 
@@ -478,8 +481,8 @@ Hexagonal em **package único** com fronteira imposta por ferramenta (opção B 
 ```
 contracts/                # workspace pnpm na RAIZ (INC-5) — schemas Zod, FONTE única do contrato (§3)
 src/
-  main.ts                # composition root: pipe, filter, hooks, env
-  app.module.ts           # fiação de DI — único lugar com @Module/@Injectable de wiring
+  main.ts                # composition root: pipe, filter, hooks, env  [INC-15: vive em src/infrastructure/]
+  app.module.ts           # fiação de DI — único lugar com @Module/@Injectable de wiring  [INC-15: vive em src/infrastructure/]
   domain/                 # entidades, value objects, invariantes; exporta só tipos trafegantes (ids, comandos) — portas NÃO moram aqui (INC-6)
   application/            # casos de uso + interfaces das portas (Clock, ids); recebe Actor
   adapters/
@@ -489,11 +492,13 @@ src/
     infra/                # healthz, Clock de sistema
 ```
 
+**INC-15 (29/09/2026, decisão do usuário):** composition root = `src/infrastructure/` (Seção I §3.2/§6 vence por ownership de fronteiras, §0.2-1) — `main.ts`/`app.module.ts` no topo de `src/` acima são **reconciliados para `src/infrastructure/`** (árvore divergente, padrão da INC-5); com o **R4 ajustado** o wiring continua só nesses dois arquivos, agora em `infrastructure/` (§6 R4/R7 · §0.2 INC-15).
+
 **Regras de import (proibido por lint, não por consciência):**
 
 1. `domain/**` e `application/**` **não importam** `@nestjs/*`, `class-validator`, driver de BD, `adapters/**`, nem `Date.now()`/`new Date()` solto (tempo só pela porta `Clock` — `rodada1-stark.md:97`).
 2. `adapters/http/**` **não importa persistência** — escrita e leitura passam só pelos casos de uso do `application` (seam de mutação centralizada; veredito Vision→Lex A1 na Sala: seam = regra NOMEADA no `arch:check`).
-3. Controllers finos: parse do DTO (Zod) → caso de uso → retorno. **Nenhum `@Injectable()` fora de `app.module.ts`/adaptadores** — composition root única (resposta ao Vision, `rodada2-stark.md:40`).
+3. Controllers finos: parse do DTO (Zod) → caso de uso → retorno. **Nenhum `@Injectable()` fora de ~~`app.module.ts`/adaptadores~~ `src/infrastructure/**` (INC-15: `app.module.ts` vive em `src/infrastructure/`) e `adapters/**`** — composition root única (resposta ao Vision, `rodada2-stark.md:40`; R4 ajustado, INC-15 29/09/2026).
 4. **DTO de fronteira nunca é entidade**: mapeador na borda (restrição do Vision, `rodada2-vision.md:61`).
 5. **`Actor`** (hoje sempre o mesmo usuário single-user) é injetado pelo guard na fronteira do `application` e vira parâmetro de porta — `usuario_id NOT NULL` desde a migração 1 paga a evolução multiusuário (`rodada1-stark.md:90`, `rodada2-stark.md:72`).
 
@@ -1530,3 +1535,4 @@ Integração: Vision — sessão 0007, 29/09/2026. **Passada de correção do `r
 ---
 
 **Revisão 1 (29/09/2026) — sessão 0008 — R6 decidida como B (opção só relatório; ADR-08 e menções de item aberto marcadas).** Evidência: `sessoes/0008-2026-09-29-decisoes-p0/decisoes-d1-d4.md`.
+**Revisão 2 (29/09/2026) — sessão 0008 — INC-15 (composition root × R4; R4 ajustado + R7).** Evidência: `sessoes/0008-2026-09-29-decisoes-p0/decisoes-d1-d4.md`.
