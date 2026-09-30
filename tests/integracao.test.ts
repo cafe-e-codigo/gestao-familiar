@@ -4,9 +4,11 @@
  * Cobre: provas do runner P1/P4 (SPEC-TECH §9) + R1 (saldos derivados) +
  * R2-amend + fronteira de sessão do primeiro acesso (INC-7).
  */
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import Database from "better-sqlite3";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   AuthCasos,
@@ -54,17 +56,30 @@ describe("runner de migração (SPEC-TECH §9 P1/P4)", () => {
       expect(primeira.aplicadas).toEqual(["0001_init.sql"]);
       expect(primeira.pendentes).toEqual(["0001_init.sql"]);
       expect(primeira.snapshots).toHaveLength(1);
+      // §4.4 linha 1390: app-<NNNN>-<YYYYMMDDTHHMMSS>.db (ordem cronológica lexical)
+      expect(primeira.snapshots[0]!.match(/app-0001-\d{8}T\d{6}\.db$/)).toBeTruthy();
 
       const segunda = executarMigracao(opcoes);
       expect(segunda.aplicadas).toEqual([]);
       expect(segunda.pendentes).toEqual([]);
       expect(logs.some((l) => l.includes("nenhuma migração pendente"))).toBe(true);
+
+      // §859: 4 colunas na ordem literal da spec (db criado pelo runner).
+      const db = new Database(join(dir, "app.db"));
+      const colunas = (
+        db.pragma("table_info(schema_migrations)") as { name: string }[]
+      ).map((c) => c.name);
+      expect(colunas).toEqual(["version", "nome", "checksum", "aplicado_em"]);
+      expect(
+        db.prepare("SELECT version, nome FROM schema_migrations").get(),
+      ).toEqual({ version: "0001", nome: "0001_init.sql" });
+      db.close();
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  it("P4: 6 snapshots ⇒ prune mantém os 5 mais recentes (logado)", () => {
+  it("P4: 6 snapshots ⇒ prune mantém os 5 mais recentes (logado), manual sobrevive", () => {
     const dir = mkdtempSync(join(tmpdir(), "orc-prune-"));
     try {
       const raiz = join(dir, "repo");
@@ -78,16 +93,25 @@ describe("runner de migração (SPEC-TECH §9 P1/P4)", () => {
         );
       }
 
+      // Backup manual no mesmo BACKUP_DIR (futuro db:backup) — padrão
+      // `<db>-<ts>.db` sem NNNN: o prune do runner NÃO pode casá-lo (linha 1394).
+      const dirBackups = join(raiz, "backups");
+      mkdirSync(dirBackups, { recursive: true });
+      writeFileSync(join(dirBackups, "p4-1790700000000.db"), "manual\n");
+
       const logs: string[] = [];
       const resultado = executarMigracao({
         databaseUrl: `file:${join(dir, "p4.db")}`,
         raizRepo: raiz,
-        backupDir: join(raiz, "backups"),
+        backupDir: dirBackups,
         log: (linha) => logs.push(linha),
       });
 
       expect(resultado.aplicadas).toHaveLength(6);
-      expect(readdirSync(join(raiz, "backups"))).toHaveLength(5);
+      const arquivos = readdirSync(dirBackups);
+      expect(arquivos.filter((n) => /^p4-\d{4}-/.test(n))).toHaveLength(5);
+      expect(arquivos).toContain("p4-1790700000000.db"); // sobrevive ao prune
+      expect(arquivos).toHaveLength(6);
       expect(logs.some((l) => l.includes("prune"))).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -112,6 +136,65 @@ describe("runner de migração (SPEC-TECH §9 P1/P4)", () => {
       executarMigracao(opcoes);
       writeFileSync(arquivo, "CREATE TABLE a (id INTEGER PRIMARY KEY, extra TEXT);\n");
       expect(() => executarMigracao(opcoes)).toThrow(/Checksum divergente/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("upgrade: ledger pré-coluna `nome` (3 colunas) ganha a 4a sem perder linhas", () => {
+    const dir = mkdtempSync(join(tmpdir(), "orc-upgrade-"));
+    try {
+      const databaseUrl = `file:${join(dir, "app.db")}`;
+      const caminho = databaseUrl.replace(/^file:/, "");
+
+      // Reproduz o data/app.db legado: schema_migrations de 3 colunas (§859
+      // manda 4 — o IF NOT EXISTS não altera tabela existente).
+      const legado = new Database(caminho);
+      legado.exec(`CREATE TABLE schema_migrations (
+        version TEXT PRIMARY KEY,
+        checksum TEXT NOT NULL,
+        aplicado_em TEXT NOT NULL
+      )`);
+      const sql = readFileSync(
+        join(process.cwd(), "migrations", "sqlite", "0001_init.sql"),
+        "utf8",
+      );
+      legado
+        .prepare(
+          "INSERT INTO schema_migrations (version, checksum, aplicado_em) VALUES (?, ?, ?)",
+        )
+        .run("0001", createHash("sha256").update(sql).digest("hex"), "2026-09-01T00:00:00.000Z");
+      legado.close();
+
+      const logs: string[] = [];
+      const resultado = executarMigracao({
+        databaseUrl,
+        raizRepo: process.cwd(),
+        backupDir: join(dir, "backups"),
+        log: (linha) => logs.push(linha),
+      });
+
+      // 0001 já constava no ledger: nada pendente, nada re-aplicado.
+      expect(resultado.aplicadas).toEqual([]);
+      expect(resultado.pendentes).toEqual([]);
+      expect(logs.some((l) => l.includes("upgrade"))).toBe(true);
+
+      const verificado = new Database(caminho);
+      // Upgrade anexa a coluna no fim (SQLite não reordena) — as 4 da §859
+      // precisam EXISTIR com o ledger preservado; ordem física só na criação nova.
+      const colunas = (
+        verificado.pragma("table_info(schema_migrations)") as { name: string }[]
+      ).map((c) => c.name);
+      expect([...colunas].sort()).toEqual([
+        "aplicado_em",
+        "checksum",
+        "nome",
+        "version",
+      ]);
+      expect(
+        verificado.prepare("SELECT version, nome FROM schema_migrations").get(),
+      ).toEqual({ version: "0001", nome: "0001_init.sql" }); // backfill
+      verificado.close();
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
