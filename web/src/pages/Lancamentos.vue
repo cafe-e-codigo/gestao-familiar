@@ -67,11 +67,21 @@ const {
 /* ---------- resumos (G2) ---------- */
 const porStatus = computed(() => resumo.value?.porStatus ?? null);
 
+/**
+ * % de saúde — fórmula literal do referencial `Home.tsx:159`:
+ * `totalCount ? Math.round((paidItems / totalCount) * 100) : 0`.
+ *
+ * `qtdPendente` do servidor já embute os atrasados, logo
+ * `qtdPago / (qtdPago + qtdPendente)` é o mesmo que
+ * `paid / (paid + pending + late)` (conjuntos disjuntos no referencial).
+ * Guarda de divisão por zero devolve **0** (igual ao referencial) — mês sem
+ * nenhuma saída não é "100% saudável", é 0 itens avaliados.
+ */
 const saudePercentual = computed(() => {
   const status = porStatus.value;
   if (!status) return 0;
   const totalItens = status.qtdPago + status.qtdPendente;
-  return totalItens === 0 ? 100 : Math.round((status.qtdPago / totalItens) * 100);
+  return totalItens === 0 ? 0 : Math.round((status.qtdPago / totalItens) * 100);
 });
 
 const pendentesEmDia = computed(() => {
