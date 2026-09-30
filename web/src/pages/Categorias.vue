@@ -235,6 +235,7 @@ async function confirmarExclusao() {
             v-model="nome"
             type="text"
             autocomplete="off"
+            required
             class="w-full rounded-xl border-2 bg-white px-3 py-2.5 text-sm"
             :class="errosCampo.nome ? 'border-rose-500' : 'border-zinc-950'"
             :aria-invalid="errosCampo.nome ? 'true' : undefined"

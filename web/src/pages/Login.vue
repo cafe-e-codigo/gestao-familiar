@@ -145,6 +145,7 @@ async function enviar() {
           type="text"
           name="username"
           autocomplete="username"
+          required
           class="w-full rounded-xl border-2 bg-white px-3 py-2.5 text-sm"
           :class="errosCampo.usuario ? 'border-rose-500' : 'border-zinc-950'"
           :aria-invalid="errosCampo.usuario ? 'true' : undefined"
@@ -164,6 +165,7 @@ async function enviar() {
           type="password"
           :name="ehPrimeiroAcesso ? 'new-password' : 'current-password'"
           :autocomplete="ehPrimeiroAcesso ? 'new-password' : 'current-password'"
+          required
           class="w-full rounded-xl border-2 bg-white px-3 py-2.5 text-sm"
           :class="errosCampo.senha ? 'border-rose-500' : 'border-zinc-950'"
           :aria-invalid="errosCampo.senha ? 'true' : undefined"
@@ -182,6 +184,7 @@ async function enviar() {
           type="password"
           name="new-password"
           autocomplete="new-password"
+          required
           class="w-full rounded-xl border-2 bg-white px-3 py-2.5 text-sm"
           :class="errosCampo.confirmacao ? 'border-rose-500' : 'border-zinc-950'"
           :aria-invalid="errosCampo.confirmacao ? 'true' : undefined"

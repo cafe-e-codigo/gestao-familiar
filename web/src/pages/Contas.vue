@@ -278,6 +278,7 @@ const mensagemFalhaExclusao = computed(() => {
             v-model="nome"
             type="text"
             autocomplete="off"
+            required
             class="w-full rounded-xl border-2 bg-white px-3 py-2.5 text-sm"
             :class="errosCampo.nome ? 'border-rose-500' : 'border-zinc-950'"
             :aria-invalid="errosCampo.nome ? 'true' : undefined"
@@ -297,6 +298,7 @@ const mensagemFalhaExclusao = computed(() => {
           <select
             id="conta-tipo"
             v-model="tipo"
+            required
             class="w-full rounded-xl border-2 border-zinc-950 bg-white px-3 py-2.5 text-sm"
             :aria-invalid="errosCampo.tipo ? 'true' : undefined"
             :aria-describedby="errosCampo.tipo ? 'erro-tipo-conta' : undefined"

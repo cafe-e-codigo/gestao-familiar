@@ -168,6 +168,7 @@ onMounted(() => {
         type="text"
         maxlength="120"
         autocomplete="off"
+        required
         class="w-full rounded-xl border-2 bg-white px-3 py-2.5 text-sm"
         :class="erroDe('descricao') ? 'border-rose-500' : 'border-zinc-950'"
         :aria-invalid="erroDe('descricao') ? 'true' : undefined"
@@ -194,6 +195,7 @@ onMounted(() => {
           type="text"
           inputmode="decimal"
           autocomplete="off"
+          required
           placeholder="0,00"
           class="w-full rounded-xl border-2 bg-white py-2.5 pl-10 pr-3 font-mono-num text-sm"
           :class="erroDe('valorCents') ? 'border-rose-500' : 'border-zinc-950'"
@@ -213,6 +215,7 @@ onMounted(() => {
         <select
           id="lancamento-categoria"
           v-model="categoriaId"
+          required
           class="w-full rounded-xl border-2 bg-white px-3 py-2.5 text-sm"
           :class="erroDe('categoriaId') ? 'border-rose-500' : 'border-zinc-950'"
           :aria-invalid="erroDe('categoriaId') ? 'true' : undefined"
@@ -237,6 +240,7 @@ onMounted(() => {
         <select
           id="lancamento-conta"
           v-model="contaId"
+          required
           class="w-full rounded-xl border-2 bg-white px-3 py-2.5 text-sm"
           :class="erroDe('contaId') ? 'border-rose-500' : 'border-zinc-950'"
           :aria-invalid="erroDe('contaId') ? 'true' : undefined"
@@ -259,6 +263,7 @@ onMounted(() => {
         id="lancamento-data"
         v-model="data"
         type="date"
+        required
         class="w-full rounded-xl border-2 bg-white px-3 py-2.5 text-sm"
         :class="erroDe('data') ? 'border-rose-500' : 'border-zinc-950'"
         :aria-invalid="erroDe('data') ? 'true' : undefined"
