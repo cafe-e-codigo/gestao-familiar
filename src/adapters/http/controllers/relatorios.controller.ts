@@ -1,0 +1,24 @@
+/**
+ * RelatoriosController — `GET /relatorios/resumo?m=` (§8): leitura pura,
+ * shape P0; sem `m` o mês vem do Clock do domínio (§5.5).
+ */
+import { Controller, Get } from "@nestjs/common";
+import { resumoQuerySchema } from "@orcamento-familiar/contracts";
+import type { Resumo, ResumoQuery } from "@orcamento-familiar/contracts";
+import { RelatoriosCasos } from "../../../application";
+import type { Ator } from "../../../application";
+import { paraResumo } from "../mappers";
+import { AtorParam, ZodQuery } from "../validacao";
+
+@Controller("relatorios")
+export class RelatoriosController {
+  constructor(private readonly casos: RelatoriosCasos) {}
+
+  @Get("resumo")
+  async resumo(
+    @AtorParam() ator: Ator,
+    @ZodQuery(resumoQuerySchema) query: ResumoQuery,
+  ): Promise<Resumo> {
+    return paraResumo(await this.casos.resumo(ator, query.m));
+  }
+}

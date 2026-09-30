@@ -1,0 +1,102 @@
+/**
+ * LancamentosController — CRUD + transições pagar/desfazer-pagamento (§8).
+ * PUT/DELETE de pago = 409 `lancamento-pago` (R2-amend — regra do domínio).
+ * `chave_dedup`/`status`/`pagoEm` nunca são entrada (`.strict()`, §5.6).
+ */
+import { Controller, Delete, Get, HttpCode, Post, Put } from "@nestjs/common";
+import {
+  atualizarLancamentoSchema,
+  criarLancamentoSchema,
+  idParamSchema,
+  listaLancamentosQuerySchema,
+} from "@orcamento-familiar/contracts";
+import type {
+  AtualizarLancamento,
+  CriarLancamento,
+  LancamentoLista as LancamentoDto,
+  ListaLancamentos,
+  ListaLancamentosQuery,
+} from "@orcamento-familiar/contracts";
+import { LancamentosCasos } from "../../../application";
+import type { Ator } from "../../../application";
+import { pagina, paraLancamento } from "../mappers";
+import { AtorParam, ZodBody, ZodParam, ZodQuery } from "../validacao";
+
+@Controller("lancamentos")
+export class LancamentosController {
+  constructor(private readonly casos: LancamentosCasos) {}
+
+  @Get()
+  async listar(
+    @AtorParam() ator: Ator,
+    @ZodQuery(listaLancamentosQuerySchema) query: ListaLancamentosQuery,
+  ): Promise<ListaLancamentos> {
+    const { itens, total } = await this.casos.listar(ator, {
+      page: query.page,
+      pageSize: query.pageSize,
+      ordem: query.order,
+      status: query.status,
+      m: query.m,
+    });
+    return pagina(itens.map(paraLancamento), total, query.page, query.pageSize);
+  }
+
+  @Post()
+  async criar(
+    @AtorParam() ator: Ator,
+    @ZodBody(criarLancamentoSchema) dto: CriarLancamento,
+  ): Promise<LancamentoDto> {
+    return paraLancamento(await this.casos.criar(ator, this.cmd(dto)));
+  }
+
+  @Put(":id")
+  async atualizar(
+    @AtorParam() ator: Ator,
+    @ZodParam(idParamSchema) params: { id: number },
+    @ZodBody(atualizarLancamentoSchema) dto: AtualizarLancamento,
+  ): Promise<LancamentoDto> {
+    return paraLancamento(await this.casos.atualizar(ator, params.id, this.cmd(dto)));
+  }
+
+  @Delete(":id")
+  @HttpCode(204)
+  async remover(@AtorParam() ator: Ator, @ZodParam(idParamSchema) params: { id: number }): Promise<void> {
+    await this.casos.remover(ator, params.id);
+  }
+
+  @Post(":id/pagar")
+  @HttpCode(200)
+  async pagar(@AtorParam() ator: Ator, @ZodParam(idParamSchema) params: { id: number }): Promise<LancamentoDto> {
+    return paraLancamento(await this.casos.pagar(ator, params.id));
+  }
+
+  @Post(":id/desfazer-pagamento")
+  @HttpCode(200)
+  async desfazerPagamento(
+    @AtorParam() ator: Ator,
+    @ZodParam(idParamSchema) params: { id: number },
+  ): Promise<LancamentoDto> {
+    return paraLancamento(await this.casos.desfazerPagamento(ator, params.id));
+  }
+
+  /** DTO do contrato → comando imutável (§5.1-2). */
+  private cmd(dto: CriarLancamento): {
+    contaId: number;
+    categoriaId: number;
+    tipo: CriarLancamento["tipo"];
+    descricao: string;
+    valorCents: number;
+    data: string;
+    contaDestinoId: number | null;
+  } {
+    return {
+      contaId: dto.contaId,
+      categoriaId: dto.categoriaId,
+      tipo: dto.tipo,
+      descricao: dto.descricao,
+      valorCents: dto.valorCents,
+      data: dto.data,
+      contaDestinoId: dto.contaDestinoId ?? null,
+    };
+  }
+}

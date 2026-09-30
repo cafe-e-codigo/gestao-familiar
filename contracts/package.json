@@ -2,5 +2,19 @@
   "name": "@orcamento-familiar/contracts",
   "version": "0.0.0",
   "private": true,
-  "description": "Schemas Zod — fonte única do contrato front↔back (SPEC-TECH §5.4, ADR-05, INC-5)"
+  "description": "Schemas Zod — fonte única do contrato front↔back (SPEC-TECH §5.4, ADR-05, INC-5)",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "zod": "^4.6.5"
+  }
 }
