@@ -253,16 +253,7 @@ const doc = {
       },
     },
     "/categorias/{id}": {
-      get: {
-        tags: ["categorias"],
-        summary: "Detalhe da categoria",
-        parameters: [paramId],
-        responses: {
-          "200": ok(categoriaSchema),
-          "401": problema("Problem401"),
-          "404": problema("Problem404"),
-        },
-      },
+      // Sem GET de detalhe: a spec não define endpoint de item (só lista + PUT/DELETE).
       put: {
         tags: ["categorias"],
         summary: "Substitui a categoria",
@@ -315,16 +306,7 @@ const doc = {
       },
     },
     "/contas/{id}": {
-      get: {
-        tags: ["contas"],
-        summary: "Detalhe da conta",
-        parameters: [paramId],
-        responses: {
-          "200": ok(contaSchema),
-          "401": problema("Problem401"),
-          "404": problema("Problem404"),
-        },
-      },
+      // Sem GET de detalhe: a spec não define endpoint de item (só lista + PUT/DELETE).
       put: {
         tags: ["contas"],
         summary: "Substitui a conta (nome, tipo, saldo inicial)",
@@ -381,16 +363,7 @@ const doc = {
       },
     },
     "/lancamentos/{id}": {
-      get: {
-        tags: ["lancamentos"],
-        summary: "Detalhe do lançamento",
-        parameters: [paramId],
-        responses: {
-          "200": ok(lancamentoListaSchema),
-          "401": problema("Problem401"),
-          "404": problema("Problem404"),
-        },
-      },
+      // Sem GET de detalhe: a spec não define endpoint de item (só lista + PUT/DELETE).
       put: {
         tags: ["lancamentos"],
         summary: "Substitui o lançamento",
@@ -568,6 +541,24 @@ const doc = {
   security: [autenticado],
 };
 
+// Prefixo `/api` global (main.ts setGlobalPrefix): só /healthz/*, /api.yaml e
+// /api/docs vivem fora do prefixo — os demais paths saem já com /api, para o
+// yaml bater com a rota real (D9, revisão T3).
+const sobPrefixo = (path: string): boolean =>
+  !path.startsWith("/healthz") &&
+  !path.startsWith("/api.yaml") &&
+  !path.startsWith("/api/docs");
+
+const docComPrefixo = {
+  ...doc,
+  paths: Object.fromEntries(
+    Object.entries(doc.paths).map(([caminhoPath, operacao]) => [
+      sobPrefixo(caminhoPath) ? `/api${caminhoPath}` : caminhoPath,
+      operacao,
+    ]),
+  ),
+};
+
 const caminho = resolve(raiz, "openapi.yaml");
-writeFileSync(caminho, stringify(doc), "utf8");
+writeFileSync(caminho, stringify(docComPrefixo), "utf8");
 console.log(`openapi.yaml gerado em ${caminho}`);

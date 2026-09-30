@@ -14,7 +14,13 @@ async function iniciar(): Promise<void> {
   const app = await NestFactory.create(AppModule);
 
   app.setGlobalPrefix("api", {
-    exclude: ["healthz", "healthz/{*path}", "api.yaml", "api/docs"],
+    exclude: [
+      "healthz",
+      "healthz/{*path}",
+      "api.yaml",
+      "api/docs",
+      "api/docs/{*path}",
+    ],
   });
   app.enableShutdownHooks(); // SIGTERM → graceful (12-factor III)
 

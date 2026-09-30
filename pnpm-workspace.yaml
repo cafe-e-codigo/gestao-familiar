@@ -6,5 +6,6 @@ packages:
   - "contracts"
   - "web"
 allowBuilds:
+  '@scarf/scarf': false
   better-sqlite3: true
   esbuild: true

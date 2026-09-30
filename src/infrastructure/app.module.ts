@@ -13,6 +13,7 @@ import { ContasModule } from "./contas.module";
 import { CoreModule } from "./core.module";
 import { HealthModule } from "./health.module";
 import { LancamentosModule } from "./lancamentos.module";
+import { OpenapiModule } from "./openapi.module";
 import { RelatoriosModule } from "./relatorios.module";
 
 @Module({
@@ -24,6 +25,7 @@ import { RelatoriosModule } from "./relatorios.module";
     LancamentosModule,
     RelatoriosModule,
     HealthModule,
+    OpenapiModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: SessaoGuard },

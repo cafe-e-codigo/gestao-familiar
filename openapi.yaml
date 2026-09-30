@@ -63,7 +63,7 @@ paths:
                 required:
                   - status
                   - db
-  /auth/status:
+  /api/auth/status:
     get:
       tags:
         - auth
@@ -83,7 +83,7 @@ paths:
                 required:
                   - configurado
                 additionalProperties: false
-  /auth/primeiro-acesso:
+  /api/auth/primeiro-acesso:
     post:
       tags:
         - auth
@@ -129,7 +129,7 @@ paths:
           $ref: "#/components/responses/Problem400"
         "409":
           $ref: "#/components/responses/Problem409JaConfigurado"
-  /auth/login:
+  /api/auth/login:
     post:
       tags:
         - auth
@@ -179,7 +179,7 @@ paths:
           $ref: "#/components/responses/Problem400"
         "401":
           $ref: "#/components/responses/Problem401"
-  /auth/logout:
+  /api/auth/logout:
     post:
       tags:
         - auth
@@ -189,7 +189,7 @@ paths:
           description: sessão encerrada
         "401":
           $ref: "#/components/responses/Problem401"
-  /auth/sessao:
+  /api/auth/sessao:
     get:
       tags:
         - auth
@@ -211,7 +211,7 @@ paths:
                 additionalProperties: false
         "401":
           $ref: "#/components/responses/Problem401"
-  /categorias:
+  /api/categorias:
     get:
       tags:
         - categorias
@@ -339,11 +339,11 @@ paths:
           $ref: "#/components/responses/Problem401"
         "409":
           $ref: "#/components/responses/Problem409"
-  /categorias/{id}:
-    get:
+  /api/categorias/{id}:
+    put:
       tags:
         - categorias
-      summary: Detalhe da categoria
+      summary: Substitui a categoria
       parameters:
         - &a1
           name: id
@@ -353,38 +353,6 @@ paths:
             type: integer
             exclusiveMinimum: 0
             maximum: 9007199254740991
-      responses:
-        "200":
-          description: sucesso
-          content:
-            application/json:
-              schema:
-                $schema: https://json-schema.org/draft/2020-12/schema
-                type: object
-                properties:
-                  id:
-                    type: integer
-                    minimum: -9007199254740991
-                    maximum: 9007199254740991
-                  nome:
-                    type: string
-                  padrao:
-                    type: boolean
-                required:
-                  - id
-                  - nome
-                  - padrao
-                additionalProperties: false
-        "401":
-          $ref: "#/components/responses/Problem401"
-        "404":
-          $ref: "#/components/responses/Problem404"
-    put:
-      tags:
-        - categorias
-      summary: Substitui a categoria
-      parameters:
-        - *a1
       requestBody:
         required: true
         content:
@@ -445,7 +413,7 @@ paths:
           $ref: "#/components/responses/Problem404"
         "409":
           $ref: "#/components/responses/Problem409"
-  /contas:
+  /api/contas:
     get:
       tags:
         - contas
@@ -635,62 +603,7 @@ paths:
           $ref: "#/components/responses/Problem401"
         "409":
           $ref: "#/components/responses/Problem409"
-  /contas/{id}:
-    get:
-      tags:
-        - contas
-      summary: Detalhe da conta
-      parameters:
-        - *a1
-      responses:
-        "200":
-          description: sucesso
-          content:
-            application/json:
-              schema:
-                $schema: https://json-schema.org/draft/2020-12/schema
-                type: object
-                properties:
-                  id:
-                    type: integer
-                    minimum: -9007199254740991
-                    maximum: 9007199254740991
-                  nome:
-                    type: string
-                  tipo:
-                    type: string
-                    enum:
-                      - corrente
-                      - poupanca
-                      - cartao
-                      - dinheiro
-                  saldoInicialCents:
-                    type: integer
-                    minimum: -9007199254740991
-                    maximum: 9007199254740991
-                    multipleOf: 1
-                  saldoDisponivelCents:
-                    type: integer
-                    minimum: -9007199254740991
-                    maximum: 9007199254740991
-                    multipleOf: 1
-                  saldoProjetadoCents:
-                    type: integer
-                    minimum: -9007199254740991
-                    maximum: 9007199254740991
-                    multipleOf: 1
-                required:
-                  - id
-                  - nome
-                  - tipo
-                  - saldoInicialCents
-                  - saldoDisponivelCents
-                  - saldoProjetadoCents
-                additionalProperties: false
-        "401":
-          $ref: "#/components/responses/Problem401"
-        "404":
-          $ref: "#/components/responses/Problem404"
+  /api/contas/{id}:
     put:
       tags:
         - contas
@@ -794,7 +707,7 @@ paths:
           $ref: "#/components/responses/Problem404"
         "409":
           $ref: "#/components/responses/Problem409"
-  /lancamentos:
+  /api/lancamentos:
     get:
       tags:
         - lancamentos
@@ -1118,110 +1031,7 @@ paths:
           $ref: "#/components/responses/Problem404"
         "409":
           $ref: "#/components/responses/Problem409"
-  /lancamentos/{id}:
-    get:
-      tags:
-        - lancamentos
-      summary: Detalhe do lançamento
-      parameters:
-        - *a1
-      responses:
-        "200":
-          description: sucesso
-          content:
-            application/json:
-              schema:
-                $schema: https://json-schema.org/draft/2020-12/schema
-                type: object
-                properties:
-                  id:
-                    type: integer
-                    minimum: -9007199254740991
-                    maximum: 9007199254740991
-                  tipo:
-                    type: string
-                    enum:
-                      - entrada
-                      - saida
-                      - transferencia
-                  descricao:
-                    type: string
-                  valorCents:
-                    type: integer
-                    minimum: -9007199254740991
-                    maximum: 9007199254740991
-                    multipleOf: 1
-                  data:
-                    type: string
-                    pattern: ^\d{4}-\d{2}-\d{2}$
-                  status:
-                    type: string
-                    enum:
-                      - pago
-                      - pendente
-                  pagoEm:
-                    anyOf:
-                      - type: string
-                        format: date-time
-                        pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
-                      - type: "null"
-                  conta:
-                    type: object
-                    properties:
-                      id:
-                        type: integer
-                        minimum: -9007199254740991
-                        maximum: 9007199254740991
-                      nome:
-                        type: string
-                    required:
-                      - id
-                      - nome
-                    additionalProperties: false
-                  contaDestino:
-                    anyOf:
-                      - type: object
-                        properties:
-                          id:
-                            type: integer
-                            minimum: -9007199254740991
-                            maximum: 9007199254740991
-                          nome:
-                            type: string
-                        required:
-                          - id
-                          - nome
-                        additionalProperties: false
-                      - type: "null"
-                  categoria:
-                    type: object
-                    properties:
-                      id:
-                        type: integer
-                        minimum: -9007199254740991
-                        maximum: 9007199254740991
-                      nome:
-                        type: string
-                    required:
-                      - id
-                      - nome
-                    additionalProperties: false
-                required:
-                  - id
-                  - tipo
-                  - descricao
-                  - valorCents
-                  - data
-                  - status
-                  - pagoEm
-                  - conta
-                  - contaDestino
-                  - categoria
-                additionalProperties: false
-        "401":
-          $ref: "#/components/responses/Problem401"
-        "404":
-          $ref: "#/components/responses/Problem404"
+  /api/lancamentos/{id}:
     put:
       tags:
         - lancamentos
@@ -1394,7 +1204,7 @@ paths:
           $ref: "#/components/responses/Problem404"
         "409":
           $ref: "#/components/responses/Problem409LancamentoPago"
-  /lancamentos/{id}/pagar:
+  /api/lancamentos/{id}/pagar:
     post:
       tags:
         - lancamentos
@@ -1500,7 +1310,7 @@ paths:
           $ref: "#/components/responses/Problem404"
         "409":
           $ref: "#/components/responses/Problem409LancamentoPago"
-  /lancamentos/{id}/desfazer-pagamento:
+  /api/lancamentos/{id}/desfazer-pagamento:
     post:
       tags:
         - lancamentos
@@ -1606,7 +1416,7 @@ paths:
           $ref: "#/components/responses/Problem404"
         "409":
           $ref: "#/components/responses/Problem409"
-  /relatorios/resumo:
+  /api/relatorios/resumo:
     get:
       tags:
         - relatorios

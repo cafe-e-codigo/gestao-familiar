@@ -18,11 +18,18 @@ const ROTAS_PUBLICAS = new Set([
   "/healthz/live",
   "/healthz/ready",
   "/api.yaml",
-  "/api/docs",
   "/api/auth/status",
   "/api/auth/primeiro-acesso",
   "/api/auth/login",
 ]);
+
+/**
+ * Assets do Swagger UI (bundle.js, css) também são públicos — o prefixo cobre
+ * `/api/docs` e qualquer subpath dos assets; rota nova esquecida aqui = 401
+ * (fail-secure por padrão).
+ */
+const ehPublica = (caminho: string): boolean =>
+  ROTAS_PUBLICAS.has(caminho) || caminho.startsWith("/api/docs");
 
 interface RequisicaoGuard {
   path: string;
@@ -37,7 +44,7 @@ export class SessaoGuard implements CanActivate {
   async canActivate(contexto: ExecutionContext): Promise<boolean> {
     const requisicao = contexto.switchToHttp().getRequest<RequisicaoGuard>();
 
-    if (ROTAS_PUBLICAS.has(requisicao.path)) {
+    if (ehPublica(requisicao.path)) {
       return true;
     }
 
