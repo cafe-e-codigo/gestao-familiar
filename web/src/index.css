@@ -68,6 +68,9 @@
   }
   body {
     @apply bg-background text-foreground;
+    /* SPEC-UI §3.3 — `font-body` = DM Sans no `body` (pilhas de fallback
+     * alinhadas ao do `.font-body`, para CLS zero com `font-display: swap`) */
+    font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif;
     margin: 0;
     min-width: 320px; /* A10 — piso de reflow */
   }

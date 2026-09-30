@@ -48,10 +48,19 @@ export function useDate() {
   const estaAtrasado = (data: string, status: "pago" | "pendente"): boolean =>
     status === "pendente" && ehDataCalendario(data) && comparar(data, hojeCalendario()) < 0;
 
-  /** 'YYYY-MM' (competência) → 'mm/aaaa' — exibição de `atrasadosGlobais.desde`. */
+  /**
+   * 'YYYY-MM' (competência) → 'mm/aaaa' — exibição de `atrasadosGlobais.desde`.
+   *
+   * Aceita também 'YYYY-MM-DD': o back hoje devolve `MIN(data)` como data
+   * cheia, enquanto o contrato (`contracts/src/relatorios.ts`) publica `desde`
+   * como `YYYY-MM` (SPEC-PROD R1a: linha "R$ X atrasados desde YYYY-MM").
+   * Violação de contrato reportada ao dono do back; a leitura aqui fica
+   * tolerante para a linha R1a não sair com a data vazia.
+   */
   const formatarCompetenciaBR = (competencia: string): string => {
-    if (!/^\d{4}-\d{2}$/.test(competencia)) return "";
-    return `${competencia.slice(5, 7)}/${competencia.slice(0, 4)}`;
+    const m = /^(\d{4})-(\d{2})(?:-|$)/.exec(competencia);
+    if (!m) return "";
+    return `${m[2]}/${m[1]}`;
   };
 
   /** Saudação do header (SPEC-UI §2.2): "quarta-feira, 28 de agosto". */

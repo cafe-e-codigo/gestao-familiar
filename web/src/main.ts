@@ -3,7 +3,12 @@ import { createPinia } from "pinia";
 import App from "./App.vue";
 import router from "./app/router";
 import { registrarTratamento401, useSessaoStore } from "./stores/session";
+import { loadFonts } from "./app/fonts";
 import "./index.css";
+
+/* SPEC-UI §13 — dispara o download das .woff2 já no boot (rede de segurança
+ * do @font-face declarativo; ver `app/fonts.ts`). */
+loadFonts();
 
 const app = createApp(App);
 const pinia = createPinia();
