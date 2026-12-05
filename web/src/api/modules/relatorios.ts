@@ -1,4 +1,4 @@
-import type { Resumo } from "@orcamento-familiar/contracts";
+import type { GraficosResumo, Resumo } from "@orcamento-familiar/contracts";
 import { consulta, requisitar } from "../http";
 
 /**
@@ -8,4 +8,7 @@ import { consulta, requisitar } from "../http";
 export const relatorios = {
   resumo: (m: string | null = null) =>
     requisitar<Resumo>(`/api/relatorios/resumo${consulta({ m: m ?? undefined })}`),
+
+  graficos: (m: string | null = null) =>
+    requisitar<GraficosResumo>(`/api/relatorios/graficos${consulta({ m: m ?? undefined })}`),
 };

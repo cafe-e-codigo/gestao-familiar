@@ -26,17 +26,19 @@ const TONS: Record<string, string> = {
 </script>
 
 <template>
-  <div class="nb-panel grain rounded-2xl p-5" :class="TONS[tom]">
-    <div class="mb-6 flex items-start justify-between gap-3">
-      <p class="text-[11px] font-bold uppercase tracking-[.13em] text-zinc-600">{{ rotulo }}</p>
-      <span class="nb-chip rounded-lg bg-white p-2">
+  <div class="nb-panel grain sketch-hachure @container min-w-0 overflow-hidden p-4 sm:p-5" :class="TONS[tom]">
+    <div class="mb-3 flex items-start justify-between gap-3 sm:mb-5">
+      <p class="min-w-0 text-[11px] font-bold uppercase tracking-[.13em] text-zinc-700">{{ rotulo }}</p>
+      <span class="nb-chip shrink-0 bg-white p-2">
         <component :is="icone" class="h-4 w-4 text-zinc-900" aria-hidden="true" />
       </span>
     </div>
-    <p class="font-mono-num text-[clamp(1.4rem,2vw,1.9rem)] font-bold tracking-tight">
+    <p class="font-mono-num min-w-0 text-[clamp(1.05rem,7.8cqi,1.6rem)] font-bold leading-tight tracking-tight">
       <slot name="valor">{{ valor }}</slot>
     </p>
-    <p v-if="nota" class="mt-2 text-xs font-medium text-zinc-600">{{ nota }}</p>
-    <slot />
+    <p v-if="nota" class="mt-2 break-words text-xs font-medium text-zinc-600">{{ nota }}</p>
+    <div class="min-w-0 break-words">
+      <slot />
+    </div>
   </div>
 </template>

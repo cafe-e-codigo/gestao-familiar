@@ -2,9 +2,12 @@
 import { computed, nextTick, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ErroApi } from "@/api/http";
+import { sanitizarRedirect } from "@/app/redirect";
 import { useSessaoStore } from "@/stores/session";
 import ErroEstado from "@/components/ui/ErroEstado.vue";
 import UiButton from "@/components/ui/UiButton.vue";
+import UiField from "@/components/ui/UiField.vue";
+import UiInput from "@/components/ui/UiInput.vue";
 
 /**
  * SPEC-UI §2.5 — tela única de entrada:
@@ -25,8 +28,8 @@ const confirmacao = ref("");
 const errosCampo = ref<Record<string, string>>({});
 const falha = ref<ErroApi | null>(null);
 const enviando = ref(false);
-const usuarioRef = ref<HTMLInputElement | null>(null);
-const senhaRef = ref<HTMLInputElement | null>(null);
+const usuarioRef = ref<InstanceType<typeof UiInput> | null>(null);
+const senhaRef = ref<InstanceType<typeof UiInput> | null>(null);
 
 const ehPrimeiroAcesso = computed(() => sessao.primeiroAcesso);
 const ehCredencialInvalida = computed(() => falha.value?.status === 401);
@@ -79,9 +82,7 @@ async function enviar() {
     }
 
     await sessao.entrar(usuario.value.trim(), senha.value);
-    const redirect = rota.query.redirect;
-    const destino = typeof redirect === "string" && redirect.startsWith("/") ? redirect : "/visao-geral";
-    await router.replace(destino);
+    await router.replace(sanitizarRedirect(rota.query.redirect));
   } catch (erro) {
     falha.value = erro instanceof ErroApi ? erro : new ErroApi(0, null, true);
 
@@ -112,12 +113,12 @@ async function enviar() {
 </script>
 
 <template>
-  <section class="nb-panel rounded-2xl bg-white p-6 sm:p-8">
-    <p class="text-[10px] font-bold uppercase tracking-[.16em] text-zinc-600">
+  <section class="nb-panel grain bg-white p-6 sm:p-8">
+    <p class="inline-block rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-[.16em] text-zinc-700">
       {{ ehPrimeiroAcesso ? "Primeiro acesso" : "Bem-vindo de volta" }}
     </p>
-    <h1 class="mt-1 font-display text-2xl font-bold">
-      {{ ehPrimeiroAcesso ? "Crie a senha inicial" : "Entrar" }}
+    <h1 class="mt-2 font-display text-3xl leading-tight">
+      {{ ehPrimeiroAcesso ? "Crie a senha inicial" : "Entrar no caderno" }}
     </h1>
     <p class="mt-2 text-sm text-zinc-600">
       {{
@@ -136,9 +137,14 @@ async function enviar() {
     />
 
     <form novalidate class="mt-6 space-y-4" @submit.prevent="enviar">
-      <div v-if="!ehPrimeiroAcesso">
-        <label for="login-usuario" class="mb-1 block text-xs font-bold">Usuário</label>
-        <input
+      <UiField
+        v-if="!ehPrimeiroAcesso"
+        id="login-usuario"
+        label="Usuário"
+        :erro="errosCampo.usuario"
+        erro-id="erro-usuario"
+      >
+        <UiInput
           id="login-usuario"
           ref="usuarioRef"
           v-model="usuario"
@@ -146,19 +152,18 @@ async function enviar() {
           name="username"
           autocomplete="username"
           required
-          class="w-full rounded-xl border-2 bg-white px-3 py-2.5 text-sm"
-          :class="errosCampo.usuario ? 'border-rose-500' : 'border-zinc-950'"
-          :aria-invalid="errosCampo.usuario ? 'true' : undefined"
-          :aria-describedby="errosCampo.usuario ? 'erro-usuario' : undefined"
+          :erro="errosCampo.usuario"
+          erro-id="erro-usuario"
         />
-        <p v-if="errosCampo.usuario" id="erro-usuario" class="mt-1 text-xs font-bold text-rose-700">
-          {{ errosCampo.usuario }}
-        </p>
-      </div>
+      </UiField>
 
-      <div>
-        <label for="login-senha" class="mb-1 block text-xs font-bold">Senha</label>
-        <input
+      <UiField
+        id="login-senha"
+        label="Senha"
+        :erro="errosCampo.senha"
+        erro-id="erro-senha"
+      >
+        <UiInput
           id="login-senha"
           ref="senhaRef"
           v-model="senha"
@@ -166,38 +171,29 @@ async function enviar() {
           :name="ehPrimeiroAcesso ? 'new-password' : 'current-password'"
           :autocomplete="ehPrimeiroAcesso ? 'new-password' : 'current-password'"
           required
-          class="w-full rounded-xl border-2 bg-white px-3 py-2.5 text-sm"
-          :class="errosCampo.senha ? 'border-rose-500' : 'border-zinc-950'"
-          :aria-invalid="errosCampo.senha ? 'true' : undefined"
-          :aria-describedby="errosCampo.senha ? 'erro-senha' : undefined"
+          :erro="errosCampo.senha"
+          erro-id="erro-senha"
         />
-        <p v-if="errosCampo.senha" id="erro-senha" class="mt-1 text-xs font-bold text-rose-700">
-          {{ errosCampo.senha }}
-        </p>
-      </div>
+      </UiField>
 
-      <div v-if="ehPrimeiroAcesso">
-        <label for="login-confirmacao" class="mb-1 block text-xs font-bold">Repita a senha</label>
-        <input
+      <UiField
+        v-if="ehPrimeiroAcesso"
+        id="login-confirmacao"
+        label="Repita a senha"
+        :erro="errosCampo.confirmacao"
+        erro-id="erro-confirmacao"
+      >
+        <UiInput
           id="login-confirmacao"
           v-model="confirmacao"
           type="password"
           name="new-password"
           autocomplete="new-password"
           required
-          class="w-full rounded-xl border-2 bg-white px-3 py-2.5 text-sm"
-          :class="errosCampo.confirmacao ? 'border-rose-500' : 'border-zinc-950'"
-          :aria-invalid="errosCampo.confirmacao ? 'true' : undefined"
-          :aria-describedby="errosCampo.confirmacao ? 'erro-confirmacao' : undefined"
+          :erro="errosCampo.confirmacao"
+          erro-id="erro-confirmacao"
         />
-        <p
-          v-if="errosCampo.confirmacao"
-          id="erro-confirmacao"
-          class="mt-1 text-xs font-bold text-rose-700"
-        >
-          {{ errosCampo.confirmacao }}
-        </p>
-      </div>
+      </UiField>
 
       <p
         v-if="ehCredencialInvalida"
@@ -226,10 +222,6 @@ async function enviar() {
       <UiButton variante="dark" tipo="submit" :carregando="enviando" class="w-full">
         {{ ehPrimeiroAcesso ? "Criar senha e entrar" : "Entrar" }}
       </UiButton>
-
-      <p v-if="ehFalhaDeRede" class="text-center text-xs text-zinc-600">
-        Sem conexão com o servidor. Verifique e tente de novo.
-      </p>
     </form>
   </section>
 </template>

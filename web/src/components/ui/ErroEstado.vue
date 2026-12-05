@@ -33,7 +33,7 @@ const titulo = computed(() => props.titulo ?? "Algo deu errado");
 
 <template>
   <div
-    class="nb-panel rounded-2xl bg-rose-50 p-6 text-center"
+    class="nb-panel min-w-0 rounded-2xl bg-rose-50 p-4 text-center sm:p-6"
     role="alert"
     aria-live="assertive"
   >

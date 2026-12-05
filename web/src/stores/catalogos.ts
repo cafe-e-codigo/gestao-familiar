@@ -43,5 +43,12 @@ export const useCatalogosStore = defineStore("catalogos", {
         this.carregando = false;
       }
     },
+    limpar() {
+      this.categorias = [];
+      this.contas = [];
+      this.carregando = false;
+      this.carregado = false;
+      this.erro = null;
+    },
   },
 });

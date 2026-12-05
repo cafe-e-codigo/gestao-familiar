@@ -4,13 +4,12 @@ import dmSans700 from "@/assets/fonts/dm-sans-700.woff2";
 import plexMono400 from "@/assets/fonts/ibm-plex-mono-400.woff2";
 import plexMono600 from "@/assets/fonts/ibm-plex-mono-600.woff2";
 import plexMono700 from "@/assets/fonts/ibm-plex-mono-700.woff2";
+import patrickHand400 from "@/assets/fonts/patrick-hand-400.woff2";
 import spaceGrotesk500 from "@/assets/fonts/space-grotesk-500.woff2";
 import spaceGrotesk700 from "@/assets/fonts/space-grotesk-700.woff2";
 
 /**
- * SPEC-UI §3.3/§13 — mesmas 8 faces de `assets/fonts/fonts.css`, agora via
- * `FontFace` API. `src` vem do import do Vite: dev e build resolvem para o
- * arquivo certo (hash no build), sem URL escrita à mão.
+ * SPEC-UI §3.3/§13 — fontes self-hosted via `FontFace` API.
  */
 const FACES: ReadonlyArray<{ family: string; weight: string; src: string }> = [
   { family: "DM Sans", weight: "400", src: dmSans400 },
@@ -19,6 +18,7 @@ const FACES: ReadonlyArray<{ family: string; weight: string; src: string }> = [
   { family: "IBM Plex Mono", weight: "400", src: plexMono400 },
   { family: "IBM Plex Mono", weight: "600", src: plexMono600 },
   { family: "IBM Plex Mono", weight: "700", src: plexMono700 },
+  { family: "Patrick Hand", weight: "400", src: patrickHand400 },
   { family: "Space Grotesk", weight: "500", src: spaceGrotesk500 },
   { family: "Space Grotesk", weight: "700", src: spaceGrotesk700 },
 ];

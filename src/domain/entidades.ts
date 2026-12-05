@@ -15,6 +15,7 @@ import {
 import { Competencia, Data, Dinheiro } from "./vos";
 
 export type TipoConta = "corrente" | "poupanca" | "cartao" | "dinheiro";
+export type BandeiraCartao = string;
 export type TipoLancamento = "entrada" | "saida" | "transferencia";
 export type StatusLancamento = "pago" | "pendente";
 
@@ -183,6 +184,11 @@ export interface DadosLancamento {
   descricao: string;
   valorCents: number;
   data: string;
+  dataVencimento?: string | null;
+  recorrente?: boolean;
+  parcelaAtual?: number | null;
+  parcelaTotal?: number | null;
+  serieId?: string | null;
 }
 
 export class Lancamento {
@@ -196,15 +202,22 @@ export class Lancamento {
     readonly descricao: string,
     readonly valor: Dinheiro,
     readonly data: Data,
+    readonly dataVencimento: Data,
     readonly pagoEm: string | null,
     readonly fonte: string,
     readonly chaveDedup: string | null,
     readonly criadoEm: string,
     readonly atualizadoEm: string,
+    readonly recorrente: boolean,
+    readonly parcelaAtual: number | null,
+    readonly parcelaTotal: number | null,
+    readonly serieId: string | null,
   ) {}
 
   static criar(dados: DadosLancamento, agoraIso: string): Lancamento {
     Lancamento.validar(dados);
+    const data = Data.de(dados.data);
+    const dataVencimento = dados.dataVencimento ? Data.de(dados.dataVencimento) : data;
     return new Lancamento(
       0,
       dados.usuarioId,
@@ -214,12 +227,17 @@ export class Lancamento {
       dados.tipo,
       dados.descricao.trim(),
       Dinheiro.de(dados.valorCents),
-      Data.de(dados.data),
+      data,
+      dataVencimento,
       null,
       "manual",
       null,
       agoraIso,
       agoraIso,
+      dados.recorrente ?? false,
+      dados.parcelaAtual ?? null,
+      dados.parcelaTotal ?? null,
+      dados.serieId ?? null,
     );
   }
 
@@ -232,9 +250,15 @@ export class Lancamento {
       chaveDedup: string | null;
       criadoEm: string;
       atualizadoEm: string;
+      recorrente?: boolean;
+      parcelaAtual?: number | null;
+      parcelaTotal?: number | null;
+      serieId?: string | null;
     },
   ): Lancamento {
     Lancamento.validar(dados);
+    const data = Data.de(dados.data);
+    const dataVencimento = dados.dataVencimento ? Data.de(dados.dataVencimento) : data;
     return new Lancamento(
       id,
       dados.usuarioId,
@@ -244,12 +268,17 @@ export class Lancamento {
       dados.tipo,
       dados.descricao.trim(),
       Dinheiro.de(dados.valorCents),
-      Data.de(dados.data),
+      data,
+      dataVencimento,
       campos.pagoEm,
       campos.fonte,
       campos.chaveDedup,
       campos.criadoEm,
       campos.atualizadoEm,
+      campos.recorrente ?? dados.recorrente ?? false,
+      campos.parcelaAtual ?? dados.parcelaAtual ?? null,
+      campos.parcelaTotal ?? dados.parcelaTotal ?? null,
+      campos.serieId ?? dados.serieId ?? null,
     );
   }
 
@@ -306,6 +335,8 @@ export class Lancamento {
       throw new LancamentoJaPagoError();
     }
     Lancamento.validar({ ...novos, usuarioId: this.usuarioId });
+    const data = Data.de(novos.data);
+    const dataVencimento = novos.dataVencimento ? Data.de(novos.dataVencimento) : data;
     return new Lancamento(
       this.id,
       this.usuarioId,
@@ -315,12 +346,17 @@ export class Lancamento {
       novos.tipo,
       novos.descricao.trim(),
       Dinheiro.de(novos.valorCents),
-      Data.de(novos.data),
+      data,
+      dataVencimento,
       null,
       this.fonte,
       this.chaveDedup,
       this.criadoEm,
       agoraIso,
+      this.recorrente,
+      this.parcelaAtual,
+      this.parcelaTotal,
+      this.serieId,
     );
   }
 
@@ -332,7 +368,7 @@ export class Lancamento {
   }
 
   competencia(): Competencia {
-    return this.data.competencia();
+    return this.dataVencimento.competencia();
   }
 
   private com(campos: { pagoEm: string | null; atualizadoEm: string }): Lancamento {
@@ -346,11 +382,99 @@ export class Lancamento {
       this.descricao,
       this.valor,
       this.data,
+      this.dataVencimento,
       campos.pagoEm,
       this.fonte,
       this.chaveDedup,
       this.criadoEm,
       campos.atualizadoEm,
+      this.recorrente,
+      this.parcelaAtual,
+      this.parcelaTotal,
+      this.serieId,
+    );
+  }
+}
+
+export interface DadosCartao {
+  usuarioId: number;
+  contaPagamentoId: number;
+  nome: string;
+  bandeira: BandeiraCartao;
+  ultimosDigitos: string;
+  limiteCents: number;
+  diaFechamento: number;
+}
+
+export class Cartao {
+  private constructor(
+    readonly id: number,
+    readonly usuarioId: number,
+    readonly contaPagamentoId: number,
+    readonly nome: string,
+    readonly bandeira: BandeiraCartao,
+    readonly ultimosDigitos: string,
+    readonly limite: Dinheiro,
+    readonly diaFechamento: number,
+    readonly criadoEm: string,
+    readonly atualizadoEm: string,
+  ) {}
+
+  static criar(dados: DadosCartao, agoraIso: string): Cartao {
+    return Cartao.restaurar(0, dados, agoraIso, agoraIso);
+  }
+
+  static restaurar(
+    id: number,
+    dados: DadosCartao,
+    criadoEm: string,
+    atualizadoEm: string,
+  ): Cartao {
+    const nomeLimpo = dados.nome.trim();
+    if (nomeLimpo.length === 0) {
+      throw new RegraDeNegocioError("nome do cartão obrigatório");
+    }
+    const bandeiraLimpa = dados.bandeira.trim();
+    if (bandeiraLimpa.length === 0 || bandeiraLimpa.length > 40) {
+      throw new RegraDeNegocioError("bandeira do cartão obrigatória (até 40 caracteres)");
+    }
+    const digitos = dados.ultimosDigitos.trim();
+    if (!/^\d{4}$/.test(digitos)) {
+      throw new RegraDeNegocioError("informe exatamente os 4 últimos dígitos do cartão");
+    }
+    const limite = Dinheiro.de(dados.limiteCents);
+    if (!limite.ePositivo()) {
+      throw new RegraDeNegocioError("limite do cartão deve ser maior que zero");
+    }
+    if (!Number.isInteger(dados.diaFechamento) || dados.diaFechamento < 1 || dados.diaFechamento > 31) {
+      throw new RegraDeNegocioError("dia de fechamento deve estar entre 1 e 31");
+    }
+    if (dados.contaPagamentoId <= 0) {
+      throw new RegraDeNegocioError("conta de pagamento obrigatória");
+    }
+    return new Cartao(
+      id,
+      dados.usuarioId,
+      dados.contaPagamentoId,
+      nomeLimpo,
+      bandeiraLimpa,
+      digitos,
+      limite,
+      dados.diaFechamento,
+      criadoEm,
+      atualizadoEm,
+    );
+  }
+
+  editar(
+    novos: Omit<DadosCartao, "usuarioId">,
+    agoraIso: string,
+  ): Cartao {
+    return Cartao.restaurar(
+      this.id,
+      { ...novos, usuarioId: this.usuarioId },
+      this.criadoEm,
+      agoraIso,
     );
   }
 }

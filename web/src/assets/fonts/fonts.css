@@ -55,6 +55,15 @@
   src: url("./ibm-plex-mono-700.woff2") format("woff2");
 }
 
+/* Patrick Hand (títulos Hand-Drawn Sketch) */
+@font-face {
+  font-family: "Patrick Hand";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./patrick-hand-400.woff2") format("woff2");
+}
+
 /* Space Grotesk */
 @font-face {
   font-family: "Space Grotesk";

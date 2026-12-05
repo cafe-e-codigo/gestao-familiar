@@ -14,9 +14,9 @@ withDefaults(
 );
 
 const CORES: Record<string, string> = {
-  dark: "bg-zinc-950 text-white hover:bg-zinc-800",
-  green: "bg-emerald-300 hover:bg-emerald-200",
-  light: "bg-white hover:bg-zinc-50",
+  dark: "bg-[#1f1f23] text-white hover:bg-zinc-800",
+  green: "bg-emerald-200 text-emerald-950 hover:bg-emerald-300",
+  light: "bg-white text-zinc-900 hover:bg-[#f2ede1]",
 };
 </script>
 

@@ -127,6 +127,36 @@ export async function requisitar<T>(caminho: string, opcoes: OpcoesRequisicao = 
   }
 }
 
+/** Upload multipart/form-data (faturas PDF/XLSX) — `fetch` permanece isolado em `http.ts`. */
+export async function requisitarMultipart<T>(
+  caminho: string,
+  formData: FormData,
+  tempoLimiteMs = 30_000,
+): Promise<T> {
+  const controlador = new AbortController();
+  const relogio = setTimeout(() => controlador.abort(), tempoLimiteMs);
+  try {
+    const resposta = await fetch(`${BASE}${caminho}`, {
+      method: "POST",
+      credentials: "include",
+      headers: { Accept: "application/json" },
+      body: formData,
+      signal: controlador.signal,
+    });
+    if (resposta.ok) {
+      return (await resposta.json()) as T;
+    }
+    const problema = await lerProblema(resposta);
+    if (resposta.status === 401) manipulador401?.(caminho);
+    throw new ErroApi(resposta.status, problema);
+  } catch (erro) {
+    if (erro instanceof ErroApi) throw erro;
+    throw new ErroApi(0, null, true);
+  } finally {
+    clearTimeout(relogio);
+  }
+}
+
 /** Monta querystring omitindo vazios — nenhum `m` fora do regex sai do cliente. */
 export function consulta(parametros: Record<string, string | number | undefined>): string {
   const busca = new URLSearchParams();

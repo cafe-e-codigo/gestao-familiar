@@ -12,18 +12,27 @@ import { resolve } from "node:path";
 import { stringify } from "yaml";
 import { z } from "zod";
 import {
+  atualizarCartaoSchema,
   atualizarCategoriaSchema,
   atualizarContaSchema,
   atualizarLancamentoSchema,
   authStatusSchema,
+  cartaoCompetenciaParamSchema,
+  cartaoSchema,
   categoriaSchema,
   codigoProblemaSchema,
+  confirmarImportacaoSchema,
   contaSchema,
+  criarCartaoSchema,
   criarCategoriaSchema,
   criarContaSchema,
   criarLancamentoSchema,
+  faturaQuerySchema,
+  faturaResumoSchema,
   idParamSchema,
   lancamentoListaSchema,
+  listaCartoesQuerySchema,
+  listaCartoesSchema,
   listaCategoriasQuerySchema,
   listaCategoriasSchema,
   listaContasQuerySchema,
@@ -31,8 +40,11 @@ import {
   listaLancamentosQuerySchema,
   listaLancamentosSchema,
   loginSchema,
+  pagarFaturaSchema,
+  previaImportacaoRespostaSchema,
   primeiroAcessoSchema,
   problemSchema,
+  resultadoImportacaoSchema,
   resumoQuerySchema,
   resumoSchema,
   sessaoSchema,
@@ -107,6 +119,7 @@ const doc = {
     { name: "categorias" },
     { name: "contas" },
     { name: "lancamentos" },
+    { name: "cartoes" },
     { name: "relatorios" },
   ],
   paths: {
@@ -430,6 +443,144 @@ const doc = {
         responses: { "200": ok(resumoSchema), "401": problema("Problem401") },
       },
     },
+    "/cartoes": {
+      get: {
+        tags: ["cartoes"],
+        summary: "Lista paginada de cartões de crédito com limite e fatura atual derivados",
+        parameters: paramsDeQuery(listaCartoesQuerySchema, {
+          page: "página (default 1)",
+          pageSize: "tamanho da página (default 100, máx 100)",
+          order: "ordenação canônica",
+        }),
+        responses: { "200": ok(listaCartoesSchema), "401": problema("Problem401") },
+      },
+      post: {
+        tags: ["cartoes"],
+        summary: "Cria cartão de crédito",
+        requestBody: json(criarCartaoSchema),
+        responses: {
+          "201": criado(cartaoSchema),
+          "400": problema("Problem400"),
+          "401": problema("Problem401"),
+          "404": problema("Problem404"),
+          "409": problema("Problem409"),
+        },
+      },
+    },
+    "/cartoes/{id}": {
+      put: {
+        tags: ["cartoes"],
+        summary: "Atualiza cartão de crédito",
+        parameters: [paramId],
+        requestBody: json(atualizarCartaoSchema),
+        responses: {
+          "200": ok(cartaoSchema),
+          "400": problema("Problem400"),
+          "401": problema("Problem401"),
+          "404": problema("Problem404"),
+          "409": problema("Problem409"),
+        },
+      },
+      delete: {
+        tags: ["cartoes"],
+        summary: "Exclui cartão de crédito",
+        parameters: [paramId],
+        responses: {
+          "204": semCorpo("excluído"),
+          "401": problema("Problem401"),
+          "404": problema("Problem404"),
+          "409": problema("Problem409"),
+        },
+      },
+    },
+    "/cartoes/{id}/fatura": {
+      get: {
+        tags: ["cartoes"],
+        summary: "Resumo e lançamentos da fatura do cartão na competência",
+        parameters: [
+          paramId,
+          ...paramsDeQuery(faturaQuerySchema, { m: "competência AAAA-MM" }),
+        ],
+        responses: {
+          "200": ok(faturaResumoSchema),
+          "401": problema("Problem401"),
+          "404": problema("Problem404"),
+        },
+      },
+    },
+    "/cartoes/{id}/faturas/{m}/pagar": {
+      post: {
+        tags: ["cartoes"],
+        summary: "Quita todos os lançamentos pendentes da fatura",
+        parameters: [
+          paramId,
+          {
+            name: "m",
+            in: "path" as const,
+            required: true,
+            schema: (entrada(cartaoCompetenciaParamSchema) as { properties: Record<string, unknown> })
+              .properties.m as Record<string, unknown>,
+          },
+        ],
+        requestBody: json(pagarFaturaSchema),
+        responses: {
+          "200": ok(faturaResumoSchema),
+          "401": problema("Problem401"),
+          "404": problema("Problem404"),
+          "409": problema("Problem409"),
+        },
+      },
+    },
+    "/cartoes/{id}/faturas/{m}/desfazer-pagamento": {
+      post: {
+        tags: ["cartoes"],
+        summary: "Desfaz o pagamento da fatura",
+        parameters: [
+          paramId,
+          {
+            name: "m",
+            in: "path" as const,
+            required: true,
+            schema: (entrada(cartaoCompetenciaParamSchema) as { properties: Record<string, unknown> })
+              .properties.m as Record<string, unknown>,
+          },
+        ],
+        responses: {
+          "200": ok(faturaResumoSchema),
+          "401": problema("Problem401"),
+          "404": problema("Problem404"),
+          "409": problema("Problem409"),
+        },
+      },
+    },
+    "/cartoes/{id}/importacoes/previa": {
+      post: {
+        tags: ["cartoes"],
+        summary: "Prévia de importação de fatura (.pdf ou .xlsx)",
+        parameters: [paramId],
+        responses: {
+          "200": ok(previaImportacaoRespostaSchema),
+          "400": problema("Problem400"),
+          "401": problema("Problem401"),
+          "404": problema("Problem404"),
+          "422": problema("Problem400"),
+        },
+      },
+    },
+    "/cartoes/{id}/importacoes/confirmar": {
+      post: {
+        tags: ["cartoes"],
+        summary: "Confirma e grava os itens revisados da fatura",
+        parameters: [paramId],
+        requestBody: json(confirmarImportacaoSchema),
+        responses: {
+          "201": criado(resultadoImportacaoSchema),
+          "400": problema("Problem400"),
+          "401": problema("Problem401"),
+          "404": problema("Problem404"),
+        },
+      },
+    },
     "/api.yaml": {
       get: {
         tags: ["infra"],
@@ -485,6 +636,15 @@ const doc = {
       AtualizarLancamento: entrada(atualizarLancamentoSchema),
       ListaLancamentos: saida(listaLancamentosSchema),
       Resumo: saida(resumoSchema),
+      Cartao: saida(cartaoSchema),
+      CriarCartao: entrada(criarCartaoSchema),
+      AtualizarCartao: entrada(atualizarCartaoSchema),
+      ListaCartoes: saida(listaCartoesSchema),
+      FaturaResumo: saida(faturaResumoSchema),
+      PagarFatura: entrada(pagarFaturaSchema),
+      PreviaImportacaoResposta: saida(previaImportacaoRespostaSchema),
+      ConfirmarImportacao: entrada(confirmarImportacaoSchema),
+      ResultadoImportacao: saida(resultadoImportacaoSchema),
       Problem: saida(problemSchema),
       CodigoProblema: saida(codigoProblemaSchema),
     },

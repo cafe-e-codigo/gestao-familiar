@@ -1,28 +1,27 @@
 /**
- * Boot da API (SPEC-TECH II §3.2: `main` da composition root).
- * - `.env` via dotenv (§10-1: consumido igual por dev/compose).
- * - Prefixo global `/api` com `healthz`, `api.yaml` e `api/docs` fora (§8).
- * - Falha de boot (D14/P7/P8: DATABASE_URL relativo, assert de FK) aborta AQUI,
- *   com exit ≠ 0, ANTES de aceitar request.
+ * Boot da API (composition root).
+ * - `.env` via dotenv.
+ * - Executa migrations pendentes de forma não-destrutiva antes de aceitar tráfego.
+ * - Habilita shutdown hooks para encerrar o pool PostgreSQL em SIGINT/SIGTERM.
  */
 import "dotenv/config";
 import "reflect-metadata";
 import { NestFactory } from "@nestjs/core";
+import { configurarApp } from "./app.config";
 import { AppModule } from "./app.module";
+import { executarMigracao } from "./runner-migracao";
 
 async function iniciar(): Promise<void> {
-  const app = await NestFactory.create(AppModule);
-
-  app.setGlobalPrefix("api", {
-    exclude: [
-      "healthz",
-      "healthz/{*path}",
-      "api.yaml",
-      "api/docs",
-      "api/docs/{*path}",
-    ],
+  const databaseUrl = process.env.DATABASE_URL ?? "";
+  await executarMigracao({
+    databaseUrl,
+    raizRepo: process.cwd(),
   });
-  app.enableShutdownHooks(); // SIGTERM → graceful (12-factor III)
+  console.log("[boot] PostgreSQL conectado e migrations em dia");
+
+  const app = await NestFactory.create(AppModule);
+  configurarApp(app);
+  app.enableShutdownHooks();
 
   const porta = Number(process.env.PORT ?? "3000");
   if (!Number.isInteger(porta) || porta <= 0) {

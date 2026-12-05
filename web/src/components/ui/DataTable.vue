@@ -6,12 +6,12 @@
  */
 defineProps<{ colunas: string[]; resumo: string }>();
 
-/** Proporção `grid-cols-[1.5fr_1fr_1fr_1fr_1.2fr]` do referencial (§3.4). */
-const LARGURAS = ["26%", "18%", "18%", "18%", "20%"];
+/** Proporção ajustada para comportar badge + 3 botões em `lg` sem clipping. */
+const LARGURAS = ["27%", "15%", "15%", "13%", "30%"];
 </script>
 
 <template>
-  <div class="nb-panel hidden overflow-hidden rounded-2xl bg-white lg:block">
+  <div class="nb-panel hidden overflow-hidden bg-white lg:block">
     <table class="w-full table-fixed border-collapse">
       <colgroup>
         <col
@@ -23,7 +23,7 @@ const LARGURAS = ["26%", "18%", "18%", "18%", "20%"];
       <caption class="sr-only">{{ resumo }}</caption>
       <thead>
         <tr
-          class="border-b-2 border-zinc-950 bg-zinc-100 text-[10px] font-bold uppercase tracking-wider text-zinc-600"
+          class="border-b-2 border-dashed border-zinc-900/40 bg-[#f2ede1] text-[10px] font-bold uppercase tracking-wider text-zinc-700"
         >
           <th
             v-for="(coluna, indice) in colunas"

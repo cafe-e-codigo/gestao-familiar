@@ -1,0 +1,9 @@
+node_modules
+dist
+web/dist
+contracts/dist
+data
+backups
+.env
+.git
+.maestri

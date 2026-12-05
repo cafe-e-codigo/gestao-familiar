@@ -1,42 +1,67 @@
-# Orçamento Familiar MVP — convenção do projeto
+# Orçamento Familiar
 
-## Diretórios de topo (permitidos)
+Monolito modular em TypeScript (NestJS + PostgreSQL 17 + Vue 3 + Tailwind CSS v4) com núcleo hexagonal e contratos compartilhados via Zod.
 
-```
-orcamento-familiar/
-├── specs/     REGISTRO PERMANENTE — fonte única para a engenharia
-└── sessoes/   PROCESSO efêmero das sessões — auditoria, nunca fonte
-```
+## Pré-requisitos
 
-Qualquer outro diretório de topo novo precisa de aprovação do dono do projeto.
+- Node.js 24+
+- pnpm 12+
+- Docker / Docker Compose (para PostgreSQL 17 Alpine)
 
-## `specs/` — fonte única
+## Setup local
 
-| Arquivo | Conteúdo | Autor |
-|---|---|---|
-| `SPEC-PROD.md` | Escopo P0→P2, regras de negócio, fluxos, itens abertos | Lex (conselho de produto) |
-| `SPEC-UI.md` | Telas, paleta do referencial, componentes, estados de erro | Spidey (conselho de frontend) |
-| `SPEC-TECH.md` | Arquitetura, contratos, schema, infra/Docker | Vision (integrando Stark/Strange/Thor) |
-| `diagrams/` | C4 nível 1 e nível 3 em `.drawio` | Vision |
+1. Instale as dependências:
+   ```bash
+   pnpm install --frozen-lockfile
+   ```
+2. Copie `.env.example` para `.env`:
+   ```bash
+   cp .env.example .env
+   ```
+3. Suba o banco **PostgreSQL 17 Alpine**:
+   ```bash
+   docker compose up -d postgres
+   ```
+4. Execute as migrações (opcional no host — `pnpm dev` também verifica e aplica pendentes automaticamente):
+   ```bash
+   pnpm db:migrate
+   ```
+5. Suba a API e o frontend em terminais separados:
+   ```bash
+   pnpm dev
+   pnpm dev:web
+   ```
+   A SPA fica disponível em `http://localhost:8080` com proxy automático para `/api` e `/healthz` na porta `3000`.
 
-**Regra de precedência:** em qualquer divergência, **a spec integrada ganha** dos drafts,
-das rodadas e de qualquer arquivo dentro de `sessoes/` (ver SPEC-TECH §0 "Composição e
-regra de precedência").
+## Scripts úteis
 
-## `sessoes/` — processo (não seguir)
+- `pnpm arch:check` — valida fronteiras hexagonais e lint (`eslint --max-warnings 0 .`)
+- `pnpm build` — gera `openapi.yaml`, compila `contracts/` e `src/`
+- `pnpm test` — executa testes de domínio, migração, integração HTTP e utilitários web contra PostgreSQL 17
+- `pnpm db:migrate` — aplica migrações pendentes em `migrations/postgres/`
+- `pnpm db:status` — exibe versão do PostgreSQL, migrations aplicadas e contagem de registros
+- `pnpm --filter @orcamento-familiar/web typecheck` — checa tipos do frontend Vue 3
+- `pnpm --filter @orcamento-familiar/web build` — gera o bundle de produção em `web/dist`
 
-Cada sessão tem sua pasta `NNNN-<data>-<slug>/` com rodadas, reviews, drafts e pauta.
-Serve para responder *"por que a spec diz isso?"* — não para ser construído a partir dela.
+## Docker Compose
 
-## Regra de ouro para sessões futuras
+- **Somente banco de dados (para rodar API/Web no host):**
+  ```bash
+  docker compose up -d postgres
+  ```
+- **Stack completo prod-like (`postgres` + `db` + `api` + `web` via Nginx):**
+  ```bash
+  docker compose up --build --wait
+  ```
+- **Desenvolvimento completo em containers (`postgres` + `db` + `api` + `web`):**
+  ```bash
+  docker compose -f compose.yml -f compose.dev.yml up --build --wait
+  ```
 
-**Sessão nova nunca cria spec nova.** Se uma sessão alterar uma decisão, altera em
-`specs/` e grava a evidência na pasta da própria sessão, com rodapé de revisão
-(`Revisão N (data) — sessão NNNN — o quê mudou`). Assim `specs/` é sempre a verdade
-atual e `sessoes/` é sempre o histórico.
+## Especificações e governança
 
-## Escopo desta entrega
-
-Sessão 0007 (29/09/2026): conselho de 6 assentos analisou o projeto do zero e entregou
-as 3 specs + diagramas. Itens abertos registrados no relatório da sessão: R6 (fechamento
-mensal) e testes/CI (decisão do time de engenharia).
+| Diretório | Finalidade |
+|---|---|
+| `specs/` | Fonte única de verdade (`SPEC-PROD.md`, `SPEC-TECH.md`, `SPEC-UI.md`, `diagrams/`) |
+| `contracts/` | Schemas Zod compartilhados entre backend, frontend e `openapi.yaml` |
+| `migrations/` | DDL PostgreSQL (`migrations/postgres/`) e histórico SQLite |

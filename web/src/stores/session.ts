@@ -92,6 +92,7 @@ export const useSessaoStore = defineStore("sessao", {
       } finally {
         this.status = "anonimo";
         this.loginDigitado = null;
+        useCatalogosStore().limpar();
       }
     },
 
@@ -118,8 +119,11 @@ export function registrarTratamento401(
   redirecionar: (destino: { path: string; query: Record<string, string> }) => void,
   rotaAtual: () => { path: string; fullPath: string },
 ): () => void {
-  return aoReceber401(() => {
+  return aoReceber401((caminho) => {
     const sessao = obterSessao();
+    if (sessao.inicializando && caminho === "/api/auth/sessao") {
+      return;
+    }
     // sessão real perdida: sem isso o guard mandaria de volta para a rota (laço)
     sessao.status = "anonimo";
     if (sessao.formulariosAbertos > 0) {

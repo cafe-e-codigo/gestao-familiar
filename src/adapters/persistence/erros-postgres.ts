@@ -1,6 +1,5 @@
 /**
- * Tradução de erros do SQLite → erros de domínio (o adaptador fala SQL, o
- * exception filter fala RFC 9457; nada de código de domínio vira SQLite aqui).
+ * Tradução de erros do PostgreSQL (SQLSTATE) → erros de domínio.
  */
 import {
   ConflitoDeEstadoError,
@@ -8,34 +7,31 @@ import {
   RegistroDuplicadoError,
 } from "../../application";
 
-type ErroSqlite = Error & { code?: string };
+type ErroPg = Error & { code?: string };
 
 const codigo = (erro: unknown): string | undefined =>
   typeof erro === "object" && erro !== null && "code" in erro
-    ? String((erro as ErroSqlite).code)
+    ? String((erro as ErroPg).code)
     : undefined;
 
-/**
- * Chave `ux_conta_usuario_nome` / `ux_categoria_usuario_nome` violada →
- * 409 `registro-duplicado` (enum fechado do contrato).
- */
+/** SQLSTATE 23505 = unique_violation → 409 registro-duplicado. */
 export function ehDuplicado(erro: unknown): boolean {
-  const code = codigo(erro);
-  return code === "SQLITE_CONSTRAINT_UNIQUE" || code === "SQLITE_CONSTRAINT_PRIMARYKEY";
+  return codigo(erro) === "23505";
 }
 
+/** SQLSTATE 23503 = foreign_key_violation. */
 export function ehForeignKey(erro: unknown): boolean {
-  return codigo(erro) === "SQLITE_CONSTRAINT_FOREIGNKEY";
+  return codigo(erro) === "23503";
 }
 
-/** INSERT que estourou FK (conta/categoria inexistente — corrida de exclusão) → 404. */
+/** INSERT/UPDATE que estourou FK → 404. */
 export function erroDeInsercao(erro: unknown): Error {
   if (ehDuplicado(erro)) return new RegistroDuplicadoError();
   if (ehForeignKey(erro)) return new NaoEncontradoError("Conta ou categoria");
   return erro instanceof Error ? erro : new Error(String(erro));
 }
 
-/** DELETE que estourou FK (registro ainda referenciado) → 409 sem code. */
+/** DELETE que estourou FK (registro ainda referenciado) → 409. */
 export function erroDeExclusao(erro: unknown, recurso: string): Error {
   if (ehForeignKey(erro)) {
     return new ConflitoDeEstadoError(`${recurso} em uso — exclua os lançamentos vinculados primeiro`);

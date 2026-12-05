@@ -14,6 +14,44 @@ const FORMATO_MOEDA = new Intl.NumberFormat("pt-BR", {
   currency: "BRL",
 });
 
+const FORMATO_MASCARA = new Intl.NumberFormat("pt-BR", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+export interface OpcoesParaCentavos {
+  permitirZero?: boolean;
+  permitirNegativo?: boolean;
+}
+
+const RE_BR_AGRUPADO = /^\d{1,3}(\.\d{3})*(,\d{1,2})?$/;
+const RE_BR_SIMPLES = /^\d+(,\d{1,2})?$/;
+const MAX_DIGITOS_CENTAVOS = 13;
+
+/** Formata centavos inteiros para exibição no input mascarado (`123456 -> "1.234,56"`). */
+export function formatarMascaraBRL(centavos: number | null): string {
+  if (centavos === null) return "";
+  const formatado = FORMATO_MASCARA.format(Math.abs(centavos) / 100);
+  return centavos < 0 ? `-${formatado}` : formatado;
+}
+
+/**
+ * Extrai centavos inteiros apenas dos dígitos digitados/colados (estilo calculadora/PDV).
+ * Ignora letras e símbolos; se `permitirNegativo`, preserva sinal `-` inicial.
+ */
+export function extrairCentavosDeDigitos(
+  textoBruto: string,
+  opcoes: { permitirNegativo?: boolean } = {},
+): number | null {
+  const { permitirNegativo = false } = opcoes;
+  const negativo = permitirNegativo && textoBruto.trimStart().startsWith("-");
+  const digitos = textoBruto.replace(/\D/g, "").slice(0, MAX_DIGITOS_CENTAVOS);
+  if (!digitos) return null;
+  const magnitude = Number.parseInt(digitos, 10);
+  if (!Number.isSafeInteger(magnitude)) return null;
+  return negativo && magnitude > 0 ? -magnitude : magnitude;
+}
+
 export function useMoney() {
   const formatar = (centavos: number): string => FORMATO_MOEDA.format(centavos / 100);
 
@@ -21,28 +59,48 @@ export function useMoney() {
     FORMATO_MOEDA.format(Math.abs(centavos) / 100);
 
   /** "1.234,56" | "486,3" | "486" → 123456 | 48630 | 48600. Inválido → null. */
-  const paraCentavos = (texto: string): number | null => {
-    const limpo = texto.trim().replace(/\s+/g, "").replace(/^r\$/i, "");
+  const paraCentavos = (
+    texto: string,
+    opcoes: OpcoesParaCentavos = {},
+  ): number | null => {
+    const { permitirZero = false, permitirNegativo = false } = opcoes;
+    let limpo = texto.trim().replace(/\s+/g, "");
     if (!limpo) return null;
 
-    // R2: valor > 0 — o sinal do lançamento é o TIPO (entrada/saída), não o número.
-    if (limpo.startsWith("-") || limpo.startsWith("+")) return null;
+    let negativo = false;
+    if (limpo.startsWith("-")) {
+      if (!permitirNegativo) return null;
+      negativo = true;
+      limpo = limpo.slice(1);
+    } else if (limpo.startsWith("+")) {
+      return null;
+    }
+
+    limpo = limpo.replace(/^r\$/i, "");
+    if (!limpo) return null;
+
+    if (!RE_BR_AGRUPADO.test(limpo) && !RE_BR_SIMPLES.test(limpo)) {
+      return null;
+    }
 
     const semMilhar = limpo.replace(/\./g, "");
-    const partes = semMilhar.split(",");
-    if (partes.length > 2) return null;
+    const [inteiro = "0", fracao = ""] = semMilhar.split(",");
+    const magnitude =
+      Number.parseInt(inteiro, 10) * 100 +
+      Number.parseInt(`${fracao}00`.slice(0, 2), 10);
 
-    const inteiro = (partes[0] ?? "").replace(/\D/g, "");
-    const fracao = (partes[1] ?? "").replace(/\D/g, "");
-    if (partes.length === 2 && fracao.length > 2) return null;
-    if (!inteiro && !fracao) return null;
-
-    const centavos =
-      Number.parseInt(inteiro || "0", 10) * 100 + Number.parseInt(`${fracao}00`.slice(0, 2), 10);
-
-    if (!Number.isSafeInteger(centavos) || centavos <= 0) return null;
+    const centavos = negativo && magnitude > 0 ? -magnitude : magnitude;
+    if (!Number.isSafeInteger(centavos)) return null;
+    if (centavos === 0 && !permitirZero) return null;
+    if (centavos < 0 && !permitirNegativo) return null;
     return centavos;
   };
 
-  return { formatar, formatarAbsoluto, paraCentavos };
+  return {
+    formatar,
+    formatarAbsoluto,
+    paraCentavos,
+    formatarMascaraBRL,
+    extrairCentavosDeDigitos,
+  };
 }

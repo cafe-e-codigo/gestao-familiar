@@ -4,8 +4,11 @@ import { RouterLink, useRouter } from "vue-router";
 import { icones } from "@/app/icons";
 import { useCompetencia } from "@/composables/useCompetencia";
 import { useDate } from "@/composables/useDate";
+import { useGraficosResumo } from "@/composables/useGraficosResumo";
 import { useLancamentos } from "@/composables/useLancamentos";
 import { useResumo } from "@/composables/useResumo";
+import CompetenciaNav from "@/components/domain/CompetenciaNav.vue";
+import GraficosVisaoGeral from "@/components/domain/GraficosVisaoGeral.vue";
 import LancamentoLinha from "@/components/domain/LancamentoLinha.vue";
 import EmptyState from "@/components/ui/EmptyState.vue";
 import ErroEstado from "@/components/ui/ErroEstado.vue";
@@ -29,6 +32,12 @@ const { formatarBR, formatarCompetenciaBR } = useDate();
 const { m } = useCompetencia();
 
 const { dados: resumo, carregando, erro, carregar } = useResumo(m);
+const {
+  dados: graficos,
+  carregando: carregandoGraficos,
+  erro: erroGraficos,
+  carregar: recarregarGraficos,
+} = useGraficosResumo(m);
 
 const {
   itens: ultimos,
@@ -53,16 +62,24 @@ function irParaLancamentos() {
 </script>
 
 <template>
-  <div class="space-y-6">
+  <div class="space-y-4 sm:space-y-6">
+    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div class="min-w-0">
+        <p class="text-[10px] font-bold uppercase tracking-[.18em] text-zinc-600">Painel financeiro</p>
+        <h2 class="font-display text-2xl leading-tight">Visão Geral</h2>
+      </div>
+      <CompetenciaNav :m="m" />
+    </div>
+
     <!-- Erro de leitura (§7): mensagem + "Tentar novamente", sem tela branca -->
     <ErroEstado v-if="erro" :falha="erro" titulo="Não foi possível carregar o resumo" @tentar="carregar" />
 
     <!-- Skelêtone do próprio layout (§4.2-3) -->
-    <div v-else-if="carregando || semDados" class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <div v-else-if="carregando || semDados" class="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
       <div
         v-for="n in 4"
         :key="n"
-        class="nb-panel rounded-2xl bg-white p-5"
+        class="nb-panel min-w-0 rounded-2xl bg-white p-4 sm:p-5"
         aria-hidden="true"
       >
         <div class="skeleton mb-6 h-4 w-28" />
@@ -73,7 +90,7 @@ function irParaLancamentos() {
     </div>
 
     <!-- §4.2-1 — os 4 números (G1) -->
-    <div v-else-if="resumo" class="animate-rise grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <div v-else-if="resumo" class="animate-rise grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
       <MetricCard rotulo="Saldo consolidado" :icone="icones.saldo">
         <template #valor><MoneyValue :centavos="resumo.saldo.disponivelCents" /></template>
         <p class="mt-2 text-xs font-medium text-zinc-600">
@@ -91,7 +108,7 @@ function irParaLancamentos() {
             class="mt-0.5 h-4 w-4 shrink-0"
             aria-hidden="true"
           />
-          <span>
+          <span class="min-w-0">
             <MoneyValue :centavos="totalAtrasados" /> atrasados desde
             {{ formatarCompetenciaBR(resumo.atrasadosGlobais.desde ?? "") }}
           </span>
@@ -114,9 +131,16 @@ function irParaLancamentos() {
       </MetricCard>
     </div>
 
-    <div class="grid gap-6 lg:grid-cols-2">
+    <GraficosVisaoGeral
+      :dados="graficos"
+      :carregando="carregandoGraficos"
+      :erro="erroGraficos"
+      @tentar="recarregarGraficos"
+    />
+
+    <div class="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-2">
       <!-- Últimos lançamentos (5) -->
-      <UiPanel class="p-5 sm:p-6">
+      <UiPanel class="p-4 sm:p-6">
         <SectionTitle eyebrow="Movimentação" titulo="Últimos lançamentos">
           <template #acao>
             <RouterLink
@@ -149,7 +173,7 @@ function irParaLancamentos() {
       </UiPanel>
 
       <!-- Próximos vencimentos (D4 — top 3 pendentes) -->
-      <UiPanel class="p-5 sm:p-6">
+      <UiPanel class="p-4 sm:p-6">
         <SectionTitle eyebrow="A vencer" titulo="Próximos vencimentos" />
 
         <UiSkeleton v-if="carregandoProximos" :linhas="3" />
@@ -165,36 +189,44 @@ function irParaLancamentos() {
           descricao="Tudo em dia por aqui."
         />
         <ul v-else>
-          <li v-for="item in proximos" :key="item.id" class="flex items-center gap-3 border-b border-zinc-200 py-3 last:border-0">
-            <span class="nb-chip shrink-0 rounded-lg bg-amber-100 px-2 py-1 font-mono-num text-[11px] font-bold">
-              {{ formatarBR(item.data) }}
+          <li
+            v-for="item in proximos"
+            :key="item.id"
+            class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-zinc-200 py-3 last:border-0 sm:flex-nowrap"
+          >
+            <span class="nb-chip order-1 shrink-0 rounded-lg bg-amber-100 px-2 py-1 font-mono-num text-[11px] font-bold">
+              Venc. {{ formatarBR(item.dataVencimento ?? item.data) }}
             </span>
-            <div class="min-w-0 flex-1">
+            <div class="order-3 min-w-0 basis-full sm:order-2 sm:basis-auto sm:flex-1">
               <p class="truncate text-xs font-bold">{{ item.descricao }}</p>
               <p class="mt-0.5 truncate text-[10px] font-medium text-zinc-600">
                 {{ item.conta?.nome }}
+                <span
+                  v-if="item.data !== (item.dataVencimento ?? item.data)"
+                  class="font-mono-num text-zinc-500"
+                >
+                  · Lanç. {{ formatarBR(item.data) }}
+                </span>
               </p>
             </div>
             <MoneyValue
               :centavos="item.valorCents"
-              :tipo="item.tipo === 'entrada' ? 'entrada' : 'saida'"
-              class="shrink-0 text-xs font-bold"
+              :tipo="item.tipo === 'transferencia' ? 'neutro' : item.tipo"
+              class="order-2 shrink-0 text-xs font-bold sm:order-3"
             />
           </li>
         </ul>
       </UiPanel>
     </div>
 
-    <p class="text-center text-[11px] text-zinc-600">
-      Competência do resumo:
-      <span class="font-mono-num font-bold">{{ formatarCompetenciaBR(m) }}</span>
+    <div class="flex flex-wrap items-center justify-center gap-3 text-xs text-zinc-600">
       <button
         type="button"
-        class="ml-2 rounded-md underline underline-offset-4 hover:text-emerald-700"
+        class="rounded-md px-3 py-2 font-bold underline underline-offset-4 hover:text-emerald-700"
         @click="irParaLancamentos"
       >
-        Ver lançamentos
+        Ver todos os lançamentos
       </button>
-    </p>
+    </div>
   </div>
 </template>

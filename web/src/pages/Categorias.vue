@@ -15,6 +15,8 @@ import ErroEstado from "@/components/ui/ErroEstado.vue";
 import ModalDialog from "@/components/ui/ModalDialog.vue";
 import SectionTitle from "@/components/ui/SectionTitle.vue";
 import UiButton from "@/components/ui/UiButton.vue";
+import UiField from "@/components/ui/UiField.vue";
+import UiInput from "@/components/ui/UiInput.vue";
 import UiSkeleton from "@/components/ui/UiSkeleton.vue";
 
 /**
@@ -144,7 +146,7 @@ async function confirmarExclusao() {
     </div>
 
     <section aria-labelledby="titulo-categorias">
-      <SectionTitle eyebrow="Organização" titulo="Suas categorias">
+      <SectionTitle id="titulo-categorias" eyebrow="Organização" titulo="Suas categorias">
         <template #acao>
           <UiButton variante="dark" @click="abrirNovo">
             <component :is="icones.adicionar" class="h-4 w-4" aria-hidden="true" />
@@ -152,7 +154,6 @@ async function confirmarExclusao() {
           </UiButton>
         </template>
       </SectionTitle>
-      <span id="titulo-categorias" class="sr-only">Suas categorias</span>
 
       <UiSkeleton v-if="catalogos.carregando && catalogos.categorias.length === 0" :linhas="4" />
 
@@ -181,7 +182,7 @@ async function confirmarExclusao() {
           class="nb-chip flex items-center gap-3 rounded-xl bg-white p-3"
         >
           <span
-            class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
+            class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border-2 border-zinc-900"
             :style="{ backgroundColor: corCategoria(categoria.id) }"
           >
             <component
@@ -193,13 +194,13 @@ async function confirmarExclusao() {
           <div class="min-w-0 flex-1">
             <p class="truncate text-sm font-bold">{{ categoria.nome }}</p>
             <p class="text-[10px] font-medium uppercase tracking-wider text-zinc-600">
-              categoria
+              {{ categoria.padrao ? "Padrão" : "Personalizada" }}
             </p>
           </div>
           <div class="flex shrink-0 gap-1">
             <button
               type="button"
-              class="rounded-md border border-zinc-950 bg-white p-2 transition hover:bg-amber-100"
+              class="rounded-md border-2 border-zinc-900 bg-white p-2 transition hover:bg-amber-100"
               :aria-label="`Editar categoria: ${categoria.nome}`"
               title="Editar categoria"
               @click="abrirEdicao(categoria)"
@@ -208,7 +209,7 @@ async function confirmarExclusao() {
             </button>
             <button
               type="button"
-              class="rounded-md border border-zinc-950 bg-white p-2 transition hover:bg-rose-100"
+              class="rounded-md border-2 border-zinc-900 bg-white p-2 transition hover:bg-rose-100"
               :aria-label="`Excluir categoria: ${categoria.nome}`"
               title="Excluir categoria"
               @click="confirmandoExclusao = categoria"
@@ -227,28 +228,23 @@ async function confirmarExclusao() {
       eyebrow="Ação rápida"
       @fechar="fecharModal"
     >
-      <form novalidate class="space-y-4" @submit.prevent="salvar">
-        <div>
-          <label for="categoria-nome" class="mb-1 block text-xs font-bold">Nome</label>
-          <input
+      <form id="form-categoria" novalidate class="space-y-4" @submit.prevent="salvar">
+        <UiField
+          id="categoria-nome"
+          label="Nome"
+          :erro="errosCampo.nome"
+          erro-id="erro-nome-categoria"
+        >
+          <UiInput
             id="categoria-nome"
             v-model="nome"
             type="text"
             autocomplete="off"
             required
-            class="w-full rounded-xl border-2 bg-white px-3 py-2.5 text-sm"
-            :class="errosCampo.nome ? 'border-rose-500' : 'border-zinc-950'"
-            :aria-invalid="errosCampo.nome ? 'true' : undefined"
-            :aria-describedby="errosCampo.nome ? 'erro-nome-categoria' : undefined"
+            :erro="errosCampo.nome"
+            erro-id="erro-nome-categoria"
           />
-          <p
-            v-if="errosCampo.nome"
-            id="erro-nome-categoria"
-            class="mt-1 text-xs font-bold text-rose-700"
-          >
-            {{ errosCampo.nome }}
-          </p>
-        </div>
+        </UiField>
 
         <p
           v-if="falhaForm && Object.keys(errosCampo).length === 0"
@@ -261,14 +257,16 @@ async function confirmarExclusao() {
               : (falhaForm.detail ?? "Não foi possível salvar.")
           }}
         </p>
+      </form>
 
-        <div class="flex flex-wrap justify-end gap-3 pt-1">
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-3">
           <UiButton variante="light" @click="fecharModal">Cancelar</UiButton>
-          <UiButton variante="dark" tipo="submit" :carregando="salvando">
+          <UiButton variante="dark" tipo="submit" form="form-categoria" :carregando="salvando">
             {{ modo === "editar" ? "Salvar alterações" : "Criar categoria" }}
           </UiButton>
         </div>
-      </form>
+      </template>
     </ModalDialog>
 
     <!-- Confirmação de exclusão -->
@@ -279,15 +277,17 @@ async function confirmarExclusao() {
       @fechar="confirmandoExclusao = null"
     >
       <p class="text-sm text-zinc-700">
-        A categoria <strong>{{ confirmandoExclusao?.nome }}</strong> será removida. Lançamentos já
-        registrados nela permanecem no histórico.
+        A categoria <strong>{{ confirmandoExclusao?.nome }}</strong> será removida. Categorias que
+        possuem lançamentos vinculados não podem ser excluídas antes da remoção desses lançamentos.
       </p>
-      <div class="mt-6 flex flex-wrap justify-end gap-3">
-        <UiButton variante="light" @click="confirmandoExclusao = null">Cancelar</UiButton>
-        <UiButton variante="dark" :carregando="excluindo" @click="confirmarExclusao">
-          Excluir categoria
-        </UiButton>
-      </div>
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-3">
+          <UiButton variante="light" @click="confirmandoExclusao = null">Cancelar</UiButton>
+          <UiButton variante="dark" :carregando="excluindo" @click="confirmarExclusao">
+            Excluir categoria
+          </UiButton>
+        </div>
+      </template>
     </ModalDialog>
   </div>
 </template>

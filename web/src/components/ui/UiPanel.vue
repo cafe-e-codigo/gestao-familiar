@@ -15,7 +15,7 @@ const TONS: Record<string, string> = {
 </script>
 
 <template>
-  <div class="nb-panel rounded-2xl" :class="TONS[tom]">
+  <div class="nb-panel min-w-0 rounded-2xl" :class="TONS[tom]">
     <slot />
   </div>
 </template>

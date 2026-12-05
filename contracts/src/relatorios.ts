@@ -5,7 +5,7 @@
  * Bases: saldo = R1 pago; entradas/saídas/margem = comprometido pago+pendente (R4).
  */
 import { z } from "zod";
-import { centavosSchema } from "./common";
+import { centavosSchema, competenciaSchema } from "./common";
 
 /** `?m=` default: mês atual pelo `Clock` do domínio (§5.5 — nunca `new Date()` no servidor). */
 export const resumoQuerySchema = z
@@ -46,5 +46,38 @@ export const resumoSchema = z.object({
   }),
 });
 
+export const pontoEvolucaoSchema = z.object({
+  competencia: competenciaSchema,
+  entradasCents: centavosSchema,
+  saidasCents: centavosSchema,
+  margemCents: centavosSchema,
+});
+
+export const gastoCategoriaSchema = z.object({
+  categoriaId: z.number().int(),
+  categoriaNome: z.string(),
+  totalCents: centavosSchema,
+  percentual: z.number().min(0).max(100),
+});
+
+export const comprometimentoMesSchema = z.object({
+  competencia: competenciaSchema,
+  parcelasCartaoCents: centavosSchema,
+  pendentesLancadosCents: centavosSchema,
+  totalCents: centavosSchema,
+  qtdParcelas: z.number().int().min(0),
+});
+
+export const graficosResumoSchema = z.object({
+  competencia: competenciaSchema,
+  evolucaoMensal: z.array(pontoEvolucaoSchema),
+  gastosPorCategoria: z.array(gastoCategoriaSchema),
+  comprometimentoFuturo: z.array(comprometimentoMesSchema),
+});
+
 export type ResumoQuery = z.infer<typeof resumoQuerySchema>;
 export type Resumo = z.infer<typeof resumoSchema>;
+export type PontoEvolucao = z.infer<typeof pontoEvolucaoSchema>;
+export type GastoCategoria = z.infer<typeof gastoCategoriaSchema>;
+export type ComprometimentoMes = z.infer<typeof comprometimentoMesSchema>;
+export type GraficosResumo = z.infer<typeof graficosResumoSchema>;

@@ -11,6 +11,8 @@ import {
   Lancamento,
   LancamentoJaPagoError,
   RegraDeNegocioError,
+  avancarMesesData,
+  dividirParcelasCents,
 } from "../src/domain";
 
 const AGORA = "2026-09-30T12:00:00.000Z";
@@ -102,6 +104,23 @@ describe("Lancamento — invariantes R2/R2-amend", () => {
     expect(desfeito.status).toBe("pendente");
     expect(() => desfeito.garantirExclusivel()).not.toThrow();
   });
+
+  it("dataVencimento: faz fallback para data quando omitida e preserva quando informada", () => {
+    const padrao = lancamento({ data: "2026-09-01" });
+    expect(padrao.data.toString()).toBe("2026-09-01");
+    expect(padrao.dataVencimento.toString()).toBe("2026-09-01");
+
+    const distinto = lancamento({ data: "2026-09-01", dataVencimento: "2026-09-15" });
+    expect(distinto.data.toString()).toBe("2026-09-01");
+    expect(distinto.dataVencimento.toString()).toBe("2026-09-15");
+
+    const editado = distinto.editar(
+      { ...pagoParaDados(distinto), data: "2026-09-02", dataVencimento: "2026-10-05" },
+      AGORA,
+    );
+    expect(editado.data.toString()).toBe("2026-09-02");
+    expect(editado.dataVencimento.toString()).toBe("2026-10-05");
+  });
 });
 
 describe("Referencial do primeiro acesso", () => {
@@ -116,6 +135,22 @@ describe("Referencial do primeiro acesso", () => {
       "Assinaturas",
       "Saúde",
     ]);
+  });
+});
+
+describe("Recorrência mensal e divisão de parcelas", () => {
+  it("avancarMesesData ajusta último dia do mês e virada de ano", () => {
+    expect(avancarMesesData("2026-01-31", 0).toString()).toBe("2026-01-31");
+    expect(avancarMesesData("2026-01-31", 1).toString()).toBe("2026-02-28");
+    expect(avancarMesesData("2024-01-31", 1).toString()).toBe("2024-02-29");
+    expect(avancarMesesData("2026-11-30", 2).toString()).toBe("2027-01-30");
+  });
+
+  it("dividirParcelasCents distribui centavos excedentes nas primeiras parcelas", () => {
+    expect(dividirParcelasCents(12000, 3)).toEqual([4000, 4000, 4000]);
+    expect(dividirParcelasCents(10000, 3)).toEqual([3334, 3333, 3333]);
+    expect(() => dividirParcelasCents(2, 3)).toThrow(RegraDeNegocioError);
+    expect(() => dividirParcelasCents(100, 1)).toThrow(RegraDeNegocioError);
   });
 });
 

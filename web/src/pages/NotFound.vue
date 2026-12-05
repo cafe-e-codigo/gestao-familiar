@@ -16,7 +16,7 @@ function irParaInicio() {
   <div class="nb-panel rounded-2xl bg-white">
     <EmptyState
       titulo="Página não encontrada."
-      descricao="Este endereço não existe no P0. Volte para a visão geral."
+      descricao="Este endereço não existe. Volte para a visão geral."
       :icone="icones.visaoGeral"
     >
       <div class="mt-4">

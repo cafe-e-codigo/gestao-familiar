@@ -1,0 +1,71 @@
+services:
+  db:
+    image: orcamento-familiar-db:dev
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: dev
+    command: ["sh", "-c", "pnpm install --frozen-lockfile && pnpm db:migrate"]
+    environment:
+      DATABASE_URL: "postgres://${POSTGRES_USER:-orcamento}:${POSTGRES_PASSWORD:-orcamento}@postgres:5432/${POSTGRES_DB:-orcamento_familiar}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./:/app
+      - pnpm_store:/app/node_modules
+      - pnpm_web_modules:/app/web/node_modules
+      - pnpm_contracts_modules:/app/contracts/node_modules
+
+  api:
+    image: orcamento-familiar-api:dev
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: dev
+    command: ["pnpm", "dev"]
+    environment:
+      HOST: 0.0.0.0
+      API_PROXY_TARGET: http://api:3000
+      DATABASE_URL: "postgres://${POSTGRES_USER:-orcamento}:${POSTGRES_PASSWORD:-orcamento}@postgres:5432/${POSTGRES_DB:-orcamento_familiar}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      db:
+        condition: service_completed_successfully
+    volumes:
+      - ./:/app
+      - pnpm_store:/app/node_modules
+      - pnpm_web_modules:/app/web/node_modules
+      - pnpm_contracts_modules:/app/contracts/node_modules
+
+  web:
+    image: orcamento-familiar-web:dev
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: dev
+    command: ["pnpm", "--filter", "@orcamento-familiar/web", "exec", "vite", "--host", "0.0.0.0", "--port", "8080"]
+    environment:
+      API_PROXY_TARGET: http://api:3000
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8080/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    volumes:
+      - ./:/app
+      - pnpm_store:/app/node_modules
+      - pnpm_web_modules:/app/web/node_modules
+      - pnpm_contracts_modules:/app/contracts/node_modules
+
+volumes:
+  pnpm_store:
+  pnpm_web_modules:
+  pnpm_contracts_modules:

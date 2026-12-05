@@ -15,23 +15,21 @@ const props = withDefaults(
   { tipo: "neutro", negativo: false },
 );
 
-const { formatar } = useMoney();
+const { formatarAbsoluto } = useMoney();
 
-const texto = computed(() => {
-  const valor = props.negativo ? -Math.abs(props.centavos) : props.centavos;
-  return formatar(valor);
-});
+const ehNegativo = computed(() => props.negativo || props.centavos < 0);
+
+const texto = computed(() => formatarAbsoluto(props.centavos));
 
 const sinal = computed(() => {
-  if (props.negativo) return "− ";
+  if (ehNegativo.value || props.tipo === "saida") return "− ";
   if (props.tipo === "entrada") return "+ ";
-  if (props.tipo === "saida") return "− ";
   return "";
 });
 
 const classe = computed(() => {
-  if (props.tipo === "entrada") return "text-emerald-700";
-  if (props.negativo) return "text-rose-700";
+  if (props.tipo === "entrada" && !ehNegativo.value) return "text-emerald-700";
+  if (ehNegativo.value) return "text-rose-700";
   return "text-zinc-950";
 });
 </script>

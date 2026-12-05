@@ -1,6 +1,7 @@
 import type {
   AtualizarLancamento,
   CriarLancamento,
+  EscopoSerie,
   LancamentoLista,
   ListaLancamentos,
   ListaLancamentosQuery,
@@ -12,6 +13,7 @@ import { consulta, requisitar } from "../http";
 export type OrdemLista = ListaLancamentosQuery["order"];
 export type StatusFiltro = NonNullable<ListaLancamentosQuery["status"]>;
 export type TipoMovimento = TipoLancamento;
+export type EscopoSerieLancamento = EscopoSerie;
 
 export type ItemLancamento = LancamentoLista;
 export type PaginaLancamentos = ListaLancamentos;
@@ -22,7 +24,10 @@ export interface ParametrosListaLancamentos {
   page?: number;
   pageSize?: number;
   status?: StatusFiltro;
+  tipo?: TipoMovimento;
+  m?: string;
   order?: OrdemLista;
+  incluirItensCartao?: boolean;
 }
 
 function montarCaminho(parametros: ParametrosListaLancamentos): string {
@@ -30,7 +35,10 @@ function montarCaminho(parametros: ParametrosListaLancamentos): string {
     page: parametros.page,
     pageSize: parametros.pageSize,
     status: parametros.status,
+    tipo: parametros.tipo,
+    m: parametros.m,
     order: parametros.order,
+    incluirItensCartao: parametros.incluirItensCartao ? "true" : undefined,
   })}`;
 }
 
@@ -48,7 +56,8 @@ export const lancamentos = {
   atualizar: (id: number, corpo: EdicaoLancamento) =>
     requisitar<LancamentoLista>(`/api/lancamentos/${id}`, { metodo: "PUT", corpo }),
 
-  excluir: (id: number) => requisitar<void>(`/api/lancamentos/${id}`, { metodo: "DELETE" }),
+  excluir: (id: number, escopo?: EscopoSerie) =>
+    requisitar<void>(`/api/lancamentos/${id}${consulta({ escopo })}`, { metodo: "DELETE" }),
 
   pagar: (id: number) =>
     requisitar<LancamentoLista>(`/api/lancamentos/${id}/pagar`, { metodo: "POST" }),

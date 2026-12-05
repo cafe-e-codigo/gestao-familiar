@@ -10,8 +10,8 @@ export class Dinheiro {
   private constructor(readonly centavos: number) {}
 
   static de(centavos: number): Dinheiro {
-    if (!Number.isInteger(centavos)) {
-      throw new RegraDeNegocioError("Dinheiro deve ser inteiro em centavos");
+    if (!Number.isSafeInteger(centavos)) {
+      throw new RegraDeNegocioError("Dinheiro deve ser inteiro seguro em centavos");
     }
     return new Dinheiro(centavos);
   }
@@ -44,6 +44,9 @@ export class Data {
       throw new RegraDeNegocioError("data no formato AAAA-MM-DD");
     }
     const [ano, mes, dia] = texto.split("-").map(Number);
+    if (ano < 2000 || ano > 2099) {
+      throw new RegraDeNegocioError("ano da data deve estar entre 2000 e 2099");
+    }
     const reconstituida = new Date(Date.UTC(ano, mes - 1, dia));
     if (
       reconstituida.getUTCFullYear() !== ano ||
@@ -98,4 +101,43 @@ export class Competencia {
   toString(): string {
     return this.texto;
   }
+}
+
+/**
+ * Avança `meses` meses inteiros a partir de uma data `YYYY-MM-DD`, ajustando o
+ * dia para o último dia válido do mês destino quando necessário (ex.: 31/01 + 1 -> 28/02).
+ */
+export function avancarMesesData(isoDate: string, meses: number): Data {
+  if (!Number.isInteger(meses) || meses < 0) {
+    throw new RegraDeNegocioError("quantidade de meses deve ser inteiro não negativo");
+  }
+  const base = Data.de(isoDate);
+  if (meses === 0) return base;
+
+  const [ano, mes, dia] = base.texto.split("-").map(Number);
+  const totalMeses = ano * 12 + (mes - 1) + meses;
+  const novoAno = Math.floor(totalMeses / 12);
+  const novoMes = (totalMeses % 12) + 1;
+  const ultimoDiaMes = new Date(Date.UTC(novoAno, novoMes, 0)).getUTCDate();
+  const novoDia = Math.min(dia, ultimoDiaMes);
+
+  return Data.de(
+    `${String(novoAno).padStart(4, "0")}-${String(novoMes).padStart(2, "0")}-${String(novoDia).padStart(2, "0")}`,
+  );
+}
+
+/**
+ * Divide `valorTotalCents` em `parcelas` inteiras >= 1 centavo, distribuindo o
+ * resto (+1 centavo) nas primeiras `resto` parcelas para preservar a soma exata.
+ */
+export function dividirParcelasCents(valorTotalCents: number, parcelas: number): number[] {
+  if (!Number.isSafeInteger(parcelas) || parcelas < 2) {
+    throw new RegraDeNegocioError("parcelas deve ser um inteiro maior ou igual a 2");
+  }
+  if (!Number.isSafeInteger(valorTotalCents) || valorTotalCents < parcelas) {
+    throw new RegraDeNegocioError("valor total deve ser de pelo menos 1 centavo por parcela");
+  }
+  const base = Math.floor(valorTotalCents / parcelas);
+  const resto = valorTotalCents % parcelas;
+  return Array.from({ length: parcelas }, (_, idx) => (idx < resto ? base + 1 : base));
 }

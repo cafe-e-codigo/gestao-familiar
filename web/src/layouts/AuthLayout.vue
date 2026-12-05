@@ -13,9 +13,9 @@ import ToastLive from "@/components/ui/ToastLive.vue";
     <a href="#conteudo" class="skip-link">Pular para o conteúdo</a>
 
     <header class="px-6 py-8">
-      <p class="font-display text-xl font-bold leading-tight">Orçamento Familiar</p>
-      <p class="mt-1 text-[10px] font-bold uppercase tracking-[.18em] text-zinc-600">
-        Workspace · MVP
+      <p class="font-display text-2xl leading-tight">Orçamento Familiar</p>
+      <p class="mt-1 inline-block rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-[.18em] text-zinc-700">
+        Caderno · MVP
       </p>
     </header>
 

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { RouterLink } from "vue-router";
 import { icones } from "@/app/icons";
 import type { ItemConta } from "@/api/modules/contas";
 import MoneyValue from "@/components/ui/MoneyValue.vue";
@@ -34,10 +35,10 @@ const deslocamento = computed(() => props.conta.saldoProjetadoCents - props.cont
 </script>
 
 <template>
-  <article class="nb-panel grain rounded-2xl p-5" :class="TONS[props.tom]">
+  <article class="nb-panel grain sketch-hachure p-5" :class="TONS[props.tom]">
     <div class="mb-5 flex items-start justify-between gap-3">
       <div class="min-w-0">
-        <p class="truncate font-display text-lg font-bold">{{ conta.nome }}</p>
+        <p class="truncate font-display text-2xl leading-tight">{{ conta.nome }}</p>
         <p class="mt-0.5 text-[11px] font-bold uppercase tracking-[.13em] text-zinc-600">
           {{ rotuloTipo }}
         </p>
@@ -76,9 +77,24 @@ const deslocamento = computed(() => props.conta.saldoProjetadoCents - props.cont
       <MoneyValue :centavos="conta.saldoProjetadoCents" />
     </p>
 
-    <p class="mt-3 border-t border-zinc-950/20 pt-3 text-[11px] font-medium text-zinc-600">
-      A vencer (pendente):
-      <MoneyValue :centavos="deslocamento" />
-    </p>
+    <div class="mt-3 flex flex-wrap items-end justify-between gap-2 border-t border-zinc-950/20 pt-3">
+      <div class="space-y-1 text-[11px] font-medium text-zinc-600">
+        <p>
+          A vencer (pendente):
+          <MoneyValue :centavos="deslocamento" />
+        </p>
+        <p>
+          Saldo inicial:
+          <MoneyValue :centavos="conta.saldoInicialCents" />
+        </p>
+      </div>
+      <RouterLink
+        :to="`/contas/${conta.id}/extrato`"
+        class="inline-flex items-center gap-1.5 rounded-lg border-2 border-zinc-950 bg-white px-2.5 py-1.5 text-xs font-bold text-zinc-950 shadow-[2px_2px_0_#1f1f23] transition hover:bg-[#fde68a]"
+      >
+        <component :is="icones.extrato" class="h-3.5 w-3.5" aria-hidden="true" />
+        Ver extrato
+      </RouterLink>
+    </div>
   </article>
 </template>

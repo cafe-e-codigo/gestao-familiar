@@ -17,19 +17,27 @@ import { lerTokenDoCookie } from "./cookie";
 const ROTAS_PUBLICAS = new Set([
   "/healthz/live",
   "/healthz/ready",
-  "/api.yaml",
   "/api/auth/status",
   "/api/auth/primeiro-acesso",
   "/api/auth/login",
 ]);
 
 /**
- * Assets do Swagger UI (bundle.js, css) também são públicos — o prefixo cobre
- * `/api/docs` e qualquer subpath dos assets; rota nova esquecida aqui = 401
- * (fail-secure por padrão).
+ * Assets do Swagger UI (bundle.js, css) também são públicos quando habilitados
+ * (ENABLE_DOCS !== "false") — o prefixo cobre `/api/docs` e `/api/docs/*`;
+ * rota nova esquecida aqui = 401 (fail-secure por padrão).
  */
-const ehPublica = (caminho: string): boolean =>
-  ROTAS_PUBLICAS.has(caminho) || caminho.startsWith("/api/docs");
+const ehPublica = (caminho: string): boolean => {
+  if (ROTAS_PUBLICAS.has(caminho)) return true;
+  if (process.env.ENABLE_DOCS !== "false") {
+    return (
+      caminho === "/api.yaml" ||
+      caminho === "/api/docs" ||
+      caminho.startsWith("/api/docs/")
+    );
+  }
+  return false;
+};
 
 interface RequisicaoGuard {
   path: string;

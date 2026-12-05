@@ -4,7 +4,10 @@ import { ErroApi } from "@/api/http";
 import { icones } from "@/app/icons";
 import type { EntradaConta, ItemConta } from "@/api/modules/contas";
 import { useContas } from "@/composables/useContas";
-import { useMoney } from "@/composables/useMoney";
+import {
+  calcularSaldoAtualParaSaldoInicial,
+  calcularSaldoInicialParaSaldoAtual,
+} from "@/composables/useSaldoConta";
 import { useToastStore } from "@/stores/toast";
 import ContaCard from "@/components/domain/ContaCard.vue";
 import EmptyState from "@/components/ui/EmptyState.vue";
@@ -13,19 +16,23 @@ import ModalDialog from "@/components/ui/ModalDialog.vue";
 import MoneyValue from "@/components/ui/MoneyValue.vue";
 import SectionTitle from "@/components/ui/SectionTitle.vue";
 import UiButton from "@/components/ui/UiButton.vue";
+import UiField from "@/components/ui/UiField.vue";
+import UiInput from "@/components/ui/UiInput.vue";
+import UiMoneyInput from "@/components/ui/UiMoneyInput.vue";
+import UiRadioGroup from "@/components/ui/UiRadioGroup.vue";
+import UiSelect from "@/components/ui/UiSelect.vue";
 import UiSkeleton from "@/components/ui/UiSkeleton.vue";
 
 /**
  * SPEC-UI §4.2-6 — /contas (imune a `?m=`, SPEC-TECH §5.5):
  *  - saldo total = soma de CENTAVOS INTEIROS do `GET /contas`
  *    (`saldoDisponivelCents` + `saldoProjetadoCents`) — nunca soma de lançamentos;
- *  - CRUD completo; saldo inicial digitado SÓ na criação (SPEC-PROD §3-P0-1);
+ *  - CRUD completo com edição de saldo inicial (direta ou via novo saldo atual desejado);
  *  - erro de exclusão (conta com lançamentos) vira painel inline com `detail`.
  */
 const { itens, carregando, erro, carregar, criar, editar, excluir, totalDisponivel, totalProjetado } =
   useContas();
 
-const { paraCentavos } = useMoney();
 const toast = useToastStore();
 
 /** Enum de `tipo` derivado do contrato — literais do DDL (SPEC-TECH Seção III). */
@@ -38,13 +45,22 @@ const ROTULOS: Record<string, string> = {
   dinheiro: "Dinheiro físico",
 };
 const TONS: Array<"coral" | "lilac" | "mint"> = ["coral", "lilac", "mint"];
+const opcoesTipo = TIPOS.map((valor) => ({ valor, rotulo: ROTULOS[valor] ?? valor }));
 
 /* ---------- modal de criação/edição ---------- */
+type ModoSaldo = "inicial" | "atual";
+const opcoesModoSaldo = [
+  { valor: "inicial", rotulo: "Editar saldo inicial", tom: "amber" as const },
+  { valor: "atual", rotulo: "Definir novo saldo atual", tom: "mint" as const },
+];
+
 const modo = ref<"novo" | "editar" | null>(null);
 const contaEditando = ref<ItemConta | null>(null);
 const nome = ref("");
 const tipo = ref<TipoConta>("corrente");
-const saldoInicial = ref("");
+const modoSaldo = ref<ModoSaldo>("inicial");
+const saldoInicialCents = ref<number | null>(null);
+const saldoAtualDesejadoCents = ref<number | null>(null);
 const errosCampo = ref<Record<string, string>>({});
 const falhaForm = ref<ErroApi | null>(null);
 const salvando = ref(false);
@@ -53,12 +69,56 @@ const confirmandoExclusao = ref<ItemConta | null>(null);
 const excluindo = ref(false);
 const falhaExclusao = ref<ErroApi | null>(null);
 
+const saldoInicialCalculado = computed<number | null>(() => {
+  const conta = contaEditando.value;
+  if (!conta || modo.value !== "editar") return null;
+  if (saldoAtualDesejadoCents.value === null) return null;
+  return calcularSaldoInicialParaSaldoAtual(
+    conta.saldoInicialCents,
+    conta.saldoDisponivelCents,
+    saldoAtualDesejadoCents.value,
+  );
+});
+
+const saldoAtualProjetadoEdicao = computed<number | null>(() => {
+  const conta = contaEditando.value;
+  if (!conta || modo.value !== "editar") return null;
+  if (saldoInicialCents.value === null) return null;
+  return calcularSaldoAtualParaSaldoInicial(
+    conta.saldoInicialCents,
+    conta.saldoDisponivelCents,
+    saldoInicialCents.value,
+  );
+});
+
+function trocarModoSaldo(novoModo: string | number) {
+  if (novoModo !== "inicial" && novoModo !== "atual") return;
+  if (novoModo === modoSaldo.value) return;
+
+  const conta = contaEditando.value;
+  if (conta) {
+    if (novoModo === "atual" && saldoAtualProjetadoEdicao.value !== null) {
+      saldoAtualDesejadoCents.value = saldoAtualProjetadoEdicao.value;
+    } else if (novoModo === "inicial" && saldoInicialCalculado.value !== null) {
+      saldoInicialCents.value = saldoInicialCalculado.value;
+    }
+  }
+
+  modoSaldo.value = novoModo;
+  if (errosCampo.value.saldoInicialCents) {
+    const { saldoInicialCents: _, ...restante } = errosCampo.value;
+    errosCampo.value = restante;
+  }
+}
+
 function abrirNovo() {
   modo.value = "novo";
   contaEditando.value = null;
   nome.value = "";
   tipo.value = "corrente";
-  saldoInicial.value = "";
+  modoSaldo.value = "inicial";
+  saldoInicialCents.value = null;
+  saldoAtualDesejadoCents.value = null;
   errosCampo.value = {};
   falhaForm.value = null;
   falhaExclusao.value = null;
@@ -69,7 +129,9 @@ function abrirEdicao(conta: ItemConta) {
   contaEditando.value = conta;
   nome.value = conta.nome;
   tipo.value = conta.tipo;
-  saldoInicial.value = "";
+  modoSaldo.value = "inicial";
+  saldoInicialCents.value = conta.saldoInicialCents;
+  saldoAtualDesejadoCents.value = conta.saldoDisponivelCents;
   errosCampo.value = {};
   falhaForm.value = null;
   falhaExclusao.value = null;
@@ -92,23 +154,33 @@ async function salvar() {
     return;
   }
 
-  let saldoInicialCents = 0;
+  let saldoFinalCents = 0;
   if (modo.value === "novo") {
-    const texto = saldoInicial.value.trim();
-    if (texto) {
-      const centavos = paraCentavos(texto);
-      if (centavos === null) {
-        errosCampo.value = { saldoInicialCents: "Valor inválido (ex.: 1.200,00)." };
+    saldoFinalCents = saldoInicialCents.value ?? 0;
+  } else if (contaEditando.value) {
+    if (modoSaldo.value === "inicial") {
+      if (saldoInicialCents.value === null) {
+        errosCampo.value = { saldoInicialCents: "Informe um saldo inicial válido (ex.: 1.200,00 ou -500,00)." };
         return;
       }
-      saldoInicialCents = centavos;
+      saldoFinalCents = saldoInicialCents.value;
+    } else {
+      if (saldoAtualDesejadoCents.value === null) {
+        errosCampo.value = { saldoInicialCents: "Informe um saldo atual válido (ex.: 1.200,00 ou -500,00)." };
+        return;
+      }
+      saldoFinalCents = calcularSaldoInicialParaSaldoAtual(
+        contaEditando.value.saldoInicialCents,
+        contaEditando.value.saldoDisponivelCents,
+        saldoAtualDesejadoCents.value,
+      );
     }
   }
 
   const base: EntradaConta = {
     nome: nome.value.trim(),
     tipo: tipo.value,
-    saldoInicialCents,
+    saldoInicialCents: saldoFinalCents,
   };
 
   salvando.value = true;
@@ -117,10 +189,7 @@ async function salvar() {
       await criar(base);
       toast.mostrar("Conta criada.", "sucesso");
     } else if (contaEditando.value) {
-      await editar(contaEditando.value.id, {
-        ...base,
-        saldoInicialCents: contaEditando.value.saldoInicialCents,
-      });
+      await editar(contaEditando.value.id, base);
       toast.mostrar("Conta atualizada.", "sucesso");
     }
     fecharModal();
@@ -145,7 +214,6 @@ async function confirmarExclusao() {
   try {
     await excluir(alvo.id);
     confirmandoExclusao.value = null;
-    toast.mostrar("Conta excluída.", "sucesso");
   } catch (falha) {
     const erroApi = falha instanceof ErroApi ? falha : new ErroApi(0, null, true);
     confirmandoExclusao.value = null;
@@ -217,12 +285,7 @@ const mensagemFalhaExclusao = computed(() => {
     </div>
 
     <section aria-labelledby="titulo-contas">
-      <SectionTitle eyebrow="Suas contas" titulo="Saldo por conta">
-        <template #acao>
-          <UiButton variante="light" @click="abrirNovo">Nova conta</UiButton>
-        </template>
-      </SectionTitle>
-      <span id="titulo-contas" class="sr-only">Saldo por conta</span>
+      <SectionTitle id="titulo-contas" eyebrow="Suas contas" titulo="Saldo por conta" />
 
       <div v-if="carregando && itens.length === 0" class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         <div v-for="n in 3" :key="n" class="nb-panel rounded-2xl bg-white p-5" aria-hidden="true">
@@ -270,83 +333,130 @@ const mensagemFalhaExclusao = computed(() => {
       eyebrow="Ação rápida"
       @fechar="fecharModal"
     >
-      <form novalidate class="space-y-4" @submit.prevent="salvar">
-        <div>
-          <label for="conta-nome" class="mb-1 block text-xs font-bold">Nome</label>
-          <input
+      <form id="form-conta" novalidate class="space-y-4" @submit.prevent="salvar">
+        <UiField id="conta-nome" label="Nome" :erro="errosCampo.nome" erro-id="erro-nome-conta">
+          <UiInput
             id="conta-nome"
             v-model="nome"
             type="text"
             autocomplete="off"
             required
-            class="w-full rounded-xl border-2 bg-white px-3 py-2.5 text-sm"
-            :class="errosCampo.nome ? 'border-rose-500' : 'border-zinc-950'"
-            :aria-invalid="errosCampo.nome ? 'true' : undefined"
-            :aria-describedby="errosCampo.nome ? 'erro-nome-conta' : undefined"
+            :erro="errosCampo.nome"
+            erro-id="erro-nome-conta"
           />
-          <p
-            v-if="errosCampo.nome"
-            id="erro-nome-conta"
-            class="mt-1 text-xs font-bold text-rose-700"
-          >
-            {{ errosCampo.nome }}
-          </p>
-        </div>
+        </UiField>
 
-        <div>
-          <label for="conta-tipo" class="mb-1 block text-xs font-bold">Tipo</label>
-          <select
+        <UiField id="conta-tipo" label="Tipo" :erro="errosCampo.tipo" erro-id="erro-tipo-conta">
+          <UiSelect
             id="conta-tipo"
-            v-model="tipo"
-            required
-            class="w-full rounded-xl border-2 border-zinc-950 bg-white px-3 py-2.5 text-sm"
-            :aria-invalid="errosCampo.tipo ? 'true' : undefined"
-            :aria-describedby="errosCampo.tipo ? 'erro-tipo-conta' : undefined"
-          >
-            <option v-for="opcao in TIPOS" :key="opcao" :value="opcao">
-              {{ ROTULOS[opcao] ?? opcao }}
-            </option>
-          </select>
-          <p
-            v-if="errosCampo.tipo"
-            id="erro-tipo-conta"
-            class="mt-1 text-xs font-bold text-rose-700"
-          >
-            {{ errosCampo.tipo }}
-          </p>
-        </div>
+            :model-value="tipo"
+            :opcoes="opcoesTipo"
+            :erro="errosCampo.tipo"
+            erro-id="erro-tipo-conta"
+            @update:model-value="(v) => (tipo = v as TipoConta)"
+          />
+        </UiField>
 
-        <div v-if="modo === 'novo'">
-          <label for="conta-saldo-inicial" class="mb-1 block text-xs font-bold">
-            Saldo inicial
-            <span class="font-normal text-zinc-600">(opcional)</span>
-          </label>
-          <div class="relative">
-            <span
-              class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-sm font-bold text-zinc-600"
-              aria-hidden="true"
-            >
-              R$
-            </span>
-            <input
-              id="conta-saldo-inicial"
-              v-model="saldoInicial"
-              type="text"
-              inputmode="decimal"
-              autocomplete="off"
-              placeholder="0,00"
-              class="w-full rounded-xl border-2 bg-white py-2.5 pl-10 pr-3 font-mono-num text-sm"
-              :class="errosCampo.saldoInicialCents ? 'border-rose-500' : 'border-zinc-950'"
-              :aria-invalid="errosCampo.saldoInicialCents ? 'true' : undefined"
-              :aria-describedby="errosCampo.saldoInicialCents ? 'erro-saldo-inicial' : undefined"
-            />
+        <UiField
+          v-if="modo === 'novo'"
+          id="conta-saldo-inicial"
+          label="Saldo inicial"
+          opcional
+          :erro="errosCampo.saldoInicialCents"
+          erro-id="erro-saldo-inicial"
+        >
+          <UiMoneyInput
+            id="conta-saldo-inicial"
+            v-model="saldoInicialCents"
+            permitir-negativo
+            :erro="errosCampo.saldoInicialCents"
+            erro-id="erro-saldo-inicial"
+          />
+        </UiField>
+
+        <div
+          v-else-if="modo === 'editar' && contaEditando"
+          class="space-y-3 rounded-xl border-2 border-[#1f1f23] bg-[#faf7f0] p-3.5"
+        >
+          <div class="flex flex-wrap items-baseline justify-between gap-3">
+            <div>
+              <p class="text-[10px] font-bold uppercase tracking-[.14em] text-zinc-600">
+                Saldo atual (disponível)
+              </p>
+              <p class="mt-0.5 font-mono-num text-lg font-bold">
+                <MoneyValue :centavos="contaEditando.saldoDisponivelCents" />
+              </p>
+            </div>
+            <div class="text-right">
+              <p class="text-[10px] font-bold uppercase tracking-[.14em] text-zinc-600">
+                Saldo inicial atual
+              </p>
+              <p class="mt-0.5 font-mono-num text-sm font-bold">
+                <MoneyValue :centavos="contaEditando.saldoInicialCents" />
+              </p>
+            </div>
           </div>
-          <p
-            v-if="errosCampo.saldoInicialCents"
-            id="erro-saldo-inicial"
-            class="mt-1 text-xs font-bold text-rose-700"
+
+          <UiRadioGroup
+            :model-value="modoSaldo"
+            :opcoes="opcoesModoSaldo"
+            variante="pills"
+            :colunas="2"
+            aria-label="Como ajustar o saldo da conta"
+            @update:model-value="trocarModoSaldo"
+          />
+
+          <UiField
+            v-if="modoSaldo === 'inicial'"
+            id="conta-saldo-inicial-edicao"
+            label="Saldo inicial"
+            hint="Aceita zero ou valores negativos (ex.: -500,00)."
+            :erro="errosCampo.saldoInicialCents"
+            erro-id="erro-saldo-inicial"
           >
-            {{ errosCampo.saldoInicialCents }}
+            <UiMoneyInput
+              id="conta-saldo-inicial-edicao"
+              v-model="saldoInicialCents"
+              permitir-negativo
+              :erro="errosCampo.saldoInicialCents"
+              erro-id="erro-saldo-inicial"
+            />
+          </UiField>
+
+          <UiField
+            v-else
+            id="conta-saldo-atual-desejado"
+            label="Novo saldo atual (disponível)"
+            hint="O saldo inicial será ajustado para atingir esse valor sem mexer nos lançamentos passados."
+            :erro="errosCampo.saldoInicialCents"
+            erro-id="erro-saldo-inicial"
+          >
+            <UiMoneyInput
+              id="conta-saldo-atual-desejado"
+              v-model="saldoAtualDesejadoCents"
+              permitir-negativo
+              :erro="errosCampo.saldoInicialCents"
+              erro-id="erro-saldo-inicial"
+            />
+          </UiField>
+
+          <p
+            v-if="modoSaldo === 'inicial' && saldoAtualProjetadoEdicao !== null"
+            class="text-xs font-medium text-zinc-700"
+          >
+            Saldo atual resultante:
+            <strong class="font-mono-num">
+              <MoneyValue :centavos="saldoAtualProjetadoEdicao" />
+            </strong>
+          </p>
+          <p
+            v-else-if="modoSaldo === 'atual' && saldoInicialCalculado !== null"
+            class="text-xs font-medium text-zinc-700"
+          >
+            Novo saldo inicial calculado:
+            <strong class="font-mono-num">
+              <MoneyValue :centavos="saldoInicialCalculado" />
+            </strong>
           </p>
         </div>
 
@@ -362,13 +472,16 @@ const mensagemFalhaExclusao = computed(() => {
           }}
         </p>
 
-        <div class="flex flex-wrap justify-end gap-3 pt-1">
+      </form>
+
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-3">
           <UiButton variante="light" @click="fecharModal">Cancelar</UiButton>
-          <UiButton variante="dark" tipo="submit" :carregando="salvando">
+          <UiButton variante="dark" tipo="submit" form="form-conta" :carregando="salvando">
             {{ modo === "editar" ? "Salvar alterações" : "Criar conta" }}
           </UiButton>
         </div>
-      </form>
+      </template>
     </ModalDialog>
 
     <!-- Confirmação de exclusão -->
@@ -379,15 +492,17 @@ const mensagemFalhaExclusao = computed(() => {
       @fechar="confirmandoExclusao = null"
     >
       <p class="text-sm text-zinc-700">
-        A conta <strong>{{ confirmandoExclusao?.nome }}</strong> será removida. Lançamentos já
-        registrados nela permanecem no histórico.
+        A conta <strong>{{ confirmandoExclusao?.nome }}</strong> será removida. Contas que possuem
+        lançamentos vinculados não podem ser excluídas antes da remoção desses lançamentos.
       </p>
-      <div class="mt-6 flex flex-wrap justify-end gap-3">
-        <UiButton variante="light" @click="confirmandoExclusao = null">Cancelar</UiButton>
-        <UiButton variante="dark" :carregando="excluindo" @click="confirmarExclusao">
-          Excluir conta
-        </UiButton>
-      </div>
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-3">
+          <UiButton variante="light" @click="confirmandoExclusao = null">Cancelar</UiButton>
+          <UiButton variante="dark" :carregando="excluindo" @click="confirmarExclusao">
+            Excluir conta
+          </UiButton>
+        </div>
+      </template>
     </ModalDialog>
   </div>
 </template>

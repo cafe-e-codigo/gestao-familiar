@@ -44,6 +44,7 @@ const CORE_BANNED = [
   "class-transformer",
   "zod",
   "better-sqlite3",
+  "pg",
   "kysely",
 ];
 

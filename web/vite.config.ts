@@ -18,6 +18,7 @@ export default defineConfig({
   server: {
     host: "0.0.0.0",
     port: Number(process.env.HTTP_PORT ?? 8080),
+    strictPort: true,
     proxy: {
       "/api": process.env.API_PROXY_TARGET ?? "http://127.0.0.1:3000",
       "/healthz": process.env.API_PROXY_TARGET ?? "http://127.0.0.1:3000",

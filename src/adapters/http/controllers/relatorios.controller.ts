@@ -4,7 +4,7 @@
  */
 import { Controller, Get } from "@nestjs/common";
 import { resumoQuerySchema } from "@orcamento-familiar/contracts";
-import type { Resumo, ResumoQuery } from "@orcamento-familiar/contracts";
+import type { GraficosResumo, Resumo, ResumoQuery } from "@orcamento-familiar/contracts";
 import { RelatoriosCasos } from "../../../application";
 import type { Ator } from "../../../application";
 import { paraResumo } from "../mappers";
@@ -20,5 +20,13 @@ export class RelatoriosController {
     @ZodQuery(resumoQuerySchema) query: ResumoQuery,
   ): Promise<Resumo> {
     return paraResumo(await this.casos.resumo(ator, query.m));
+  }
+
+  @Get("graficos")
+  async graficos(
+    @AtorParam() ator: Ator,
+    @ZodQuery(resumoQuerySchema) query: ResumoQuery,
+  ): Promise<GraficosResumo> {
+    return this.casos.graficos(ator, query.m);
   }
 }

@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from "vue-router";
+import { sanitizarRedirect } from "@/app/redirect";
 import { useSessaoStore } from "@/stores/session";
 
 /**
@@ -47,6 +48,18 @@ const router = createRouter({
           meta: { titulo: "Contas", requerAuth: true },
         },
         {
+          path: "contas/:id/extrato",
+          name: "conta-extrato",
+          component: () => import("@/pages/ExtratoConta.vue"),
+          meta: { titulo: "Extrato da conta", requerAuth: true },
+        },
+        {
+          path: "cartoes",
+          name: "cartoes",
+          component: () => import("@/pages/Cartoes.vue"),
+          meta: { titulo: "Cartões", requerAuth: true },
+        },
+        {
           path: "categorias",
           name: "categorias",
           component: () => import("@/pages/Categorias.vue"),
@@ -81,8 +94,7 @@ router.beforeEach(async (to) => {
   }
 
   if (to.path === "/login" && sessao.autenticado) {
-    const redirect = to.query.redirect;
-    return typeof redirect === "string" && redirect.startsWith("/") ? redirect : "/visao-geral";
+    return sanitizarRedirect(to.query.redirect);
   }
 
   if (to.path === "/login" && sessao.status === "desconhecido") {

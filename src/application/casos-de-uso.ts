@@ -6,34 +6,60 @@
 import {
   AutenticacaoFalhouError,
   CATEGORIAS_PADRAO,
+  Cartao,
   Categoria,
   Competencia,
+  ConflitoDeEstadoError,
   Conta,
   Data,
   Lancamento,
   NOME_USUARIO_PADRAO,
   NaoEncontradoError,
+  RegraDeNegocioError,
+  avancarMesesData,
+  dividirParcelasCents,
 } from "../domain";
 import type { Ator } from "./ator";
 import type {
-  CriarCategoriaCmd,
+  AtualizarCartaoCmd,
   AtualizarCategoriaCmd,
-  CriarContaCmd,
   AtualizarContaCmd,
+  ConfirmarImportacaoCmd,
+  ConfirmarImportacaoExtratoCmd,
+  CriarCartaoCmd,
+  CriarCategoriaCmd,
+  CriarContaCmd,
+  EscopoSerie,
+  ExtratoContaCmd,
+  FormatoExportacaoExtrato,
   ListarLancamentosCmd,
   LoginCmd,
   PrimeiroAcessoCmd,
   RegistrarLancamentoCmd,
 } from "./comandos";
 import type {
+  ArquivoExportado,
   AuthGateway,
+  CartaoComResumo,
+  CartaoRepositorio,
   CategoriaRepositorio,
   Clock,
   ContaComSaldos,
   ContaRepositorio,
+  ExportadorExtrato,
+  ExtratoContaResultado,
+  ExtratorExtrato,
+  ExtratorFatura,
+  FaturaDoCartao,
+  FaturaDoCartaoDetalhada,
+  GraficosDoMes,
+  ItemExtraidoFatura,
   LancamentoRepositorio,
   LinhaLancamentoLista,
+  MapeamentoXlsx,
   Paginacao,
+  ResultadoImportacaoExtrato,
+  ResultadoImportacaoFatura,
   ResumoDoMes,
 } from "./portas";
 
@@ -99,10 +125,31 @@ export class AuthCasos {
   }
 }
 
+export interface PreviaImportacaoExtratoResultado {
+  arquivoHash: string;
+  arquivoNome: string;
+  fonte: "ofx" | "csv" | "xlsx";
+  totalLidos: number;
+  totalDuplicados: number;
+  saldoExtratoCents: number | null;
+  itens: Array<{
+    chaveDedup: string;
+    data: string;
+    tipo: "entrada" | "saida";
+    descricao: string;
+    valorCents: number;
+    categoriaSugeridaId: number;
+    duplicado: boolean;
+  }>;
+}
+
 export class ContasCasos {
   constructor(
     private readonly contas: ContaRepositorio,
     private readonly relogio: Clock,
+    private readonly exportador?: ExportadorExtrato,
+    private readonly extrator?: ExtratorExtrato,
+    private readonly categorias?: CategoriaRepositorio,
   ) {}
 
   async listar(ator: Ator, paginacao: Paginacao): Promise<{ itens: ContaComSaldos[]; total: number }> {
@@ -140,6 +187,152 @@ export class ContasCasos {
 
   async remover(ator: Ator, id: number): Promise<void> {
     await this.contas.remover(ator.usuarioId, id);
+  }
+
+  async extrato(ator: Ator, cmd: ExtratoContaCmd): Promise<ExtratoContaResultado> {
+    let modo: "mes" | "periodo";
+    let m: string | null;
+    let dataInicio: string;
+    let dataFim: string;
+
+    if (cmd.dataInicio !== undefined && cmd.dataFim !== undefined) {
+      modo = "periodo";
+      m = null;
+      dataInicio = cmd.dataInicio;
+      dataFim = cmd.dataFim;
+    } else {
+      modo = "mes";
+      m = cmd.m ?? this.relogio.hoje().slice(0, 7);
+      const comp = Competencia.de(m);
+      dataInicio = comp.inicio().toString();
+      dataFim = comp.fim().toString();
+    }
+
+    if (dataInicio > dataFim) {
+      throw new RegraDeNegocioError("dataFim deve ser maior ou igual a dataInicio");
+    }
+
+    const status = cmd.status ?? "todos";
+    const bruto = await this.contas.extrato({
+      ownerId: ator.usuarioId,
+      contaId: cmd.contaId,
+      dataInicio,
+      dataFim,
+      status,
+      tipo: cmd.tipo,
+    });
+    if (bruto === null) throw new NaoEncontradoError("Conta");
+
+    let saldo = bruto.saldoAnteriorCents;
+    let totalEntradasCents = 0;
+    let totalSaidasCents = 0;
+
+    const movimentos = bruto.movimentos.map((mov) => {
+      saldo += mov.valorAssinadoCents;
+      if (mov.valorAssinadoCents > 0) {
+        totalEntradasCents += mov.valorAssinadoCents;
+      } else {
+        totalSaidasCents += Math.abs(mov.valorAssinadoCents);
+      }
+      return {
+        ...mov,
+        saldoAposCents: saldo,
+      };
+    });
+
+    return {
+      conta: bruto.conta,
+      periodo: { modo, m, dataInicio, dataFim },
+      filtros: { status, tipo: cmd.tipo ?? null },
+      resumo: {
+        saldoAnteriorCents: bruto.saldoAnteriorCents,
+        totalEntradasCents,
+        totalSaidasCents,
+        resultadoPeriodoCents: totalEntradasCents - totalSaidasCents,
+        saldoFinalCents: saldo,
+        quantidadeMovimentos: movimentos.length,
+      },
+      movimentos,
+    };
+  }
+
+  async exportarExtrato(
+    ator: Ator,
+    cmd: ExtratoContaCmd,
+    formato: FormatoExportacaoExtrato,
+  ): Promise<ArquivoExportado> {
+    if (!this.exportador) {
+      throw new RegraDeNegocioError("Exportador de extrato indisponível");
+    }
+    const extrato = await this.extrato(ator, cmd);
+    return this.exportador.exportar(extrato, formato, this.relogio.agora());
+  }
+
+  async previaImportacaoExtrato(
+    ator: Ator,
+    contaId: number,
+    arquivo: { nome: string; buffer: Buffer },
+  ): Promise<PreviaImportacaoExtratoResultado> {
+    if (!this.extrator || !this.categorias) {
+      throw new RegraDeNegocioError("Importador de extrato indisponível");
+    }
+    const conta = await this.contas.buscar(ator.usuarioId, contaId);
+    if (conta === null) throw new NaoEncontradoError("Conta");
+
+    const extraido = await this.extrator.extrair({
+      arquivoNome: arquivo.nome,
+      buffer: arquivo.buffer,
+    });
+    const existentes = await this.contas.chavesDedupExistentes(
+      ator.usuarioId,
+      extraido.itens.map((i) => i.chaveDedup),
+    );
+    const cats = (await this.categorias.listar(ator.usuarioId, { page: 1, pageSize: 100 })).itens;
+    const catEntrada =
+      cats.find((c) => c.nome.toLowerCase() === "renda")?.id ?? cats[0]?.id ?? 1;
+    const catSaida =
+      cats.find((c) => c.nome.toLowerCase() === "outros")?.id ?? cats[0]?.id ?? 1;
+
+    let totalDuplicados = 0;
+    const itens = extraido.itens.map((i) => {
+      const duplicado = existentes.has(i.chaveDedup);
+      if (duplicado) totalDuplicados += 1;
+      return {
+        ...i,
+        categoriaSugeridaId: i.tipo === "entrada" ? catEntrada : catSaida,
+        duplicado,
+      };
+    });
+
+    return {
+      arquivoHash: extraido.arquivoHash,
+      arquivoNome: arquivo.nome,
+      fonte: extraido.fonte,
+      totalLidos: itens.length,
+      totalDuplicados,
+      saldoExtratoCents: extraido.saldoExtratoCents,
+      itens,
+    };
+  }
+
+  async confirmarImportacaoExtrato(
+    ator: Ator,
+    contaId: number,
+    cmd: ConfirmarImportacaoExtratoCmd,
+  ): Promise<ResultadoImportacaoExtrato> {
+    const conta = await this.contas.buscar(ator.usuarioId, contaId);
+    if (conta === null) throw new NaoEncontradoError("Conta");
+
+    return this.contas.confirmarImportacaoExtrato({
+      ownerId: ator.usuarioId,
+      contaId,
+      arquivoHash: cmd.arquivoHash,
+      arquivoNome: cmd.arquivoNome,
+      fonte: cmd.fonte,
+      jaPago: cmd.jaPago,
+      agoraIso: this.relogio.agora(),
+      itens: cmd.itens,
+    });
   }
 }
 
@@ -180,6 +373,8 @@ export class CategoriasCasos {
 export class LancamentosCasos {
   constructor(
     private readonly lancamentos: LancamentoRepositorio,
+    private readonly contas: ContaRepositorio,
+    private readonly categorias: CategoriaRepositorio,
     private readonly relogio: Clock,
   ) {}
 
@@ -193,35 +388,111 @@ export class LancamentosCasos {
       pageSize: cmd.pageSize,
       ordem: cmd.ordem,
       status: cmd.status,
+      tipo: cmd.tipo,
       competencia: cmd.m,
+      incluirItensCartao: cmd.incluirItensCartao ?? false,
     });
   }
 
   async criar(ator: Ator, cmd: RegistrarLancamentoCmd): Promise<LinhaLancamentoLista> {
-    const lancamento = Lancamento.criar(
-      { usuarioId: ator.usuarioId, ...cmd },
-      this.relogio.agora(),
-    );
-    const id = await this.lancamentos.inserir(lancamento);
-    return this.buscarParaLista(ator, id);
+    await this.garantirReferenciasDoDono(ator.usuarioId, cmd);
+    const agora = this.relogio.agora();
+    const repeticao = cmd.repeticao ?? "unico";
+
+    if (repeticao === "unico") {
+      const base = Lancamento.criar({ usuarioId: ator.usuarioId, ...cmd }, agora);
+      const lancamento = cmd.jaPago ? base.pagar(agora) : base;
+      const id = await this.lancamentos.inserir(lancamento);
+      return this.buscarParaLista(ator, id);
+    }
+
+    const total = cmd.quantidadeRepeticoes;
+    if (total === undefined || !Number.isInteger(total) || total < 2 || total > 120) {
+      throw new RegraDeNegocioError("informe a quantidade de vezes (2 a 120)");
+    }
+
+    const vencimentoBase = cmd.dataVencimento ?? cmd.data;
+    const isRecorrente = repeticao === "recorrente";
+    const valoresParcelas = isRecorrente
+      ? Array.from({ length: total }, () => cmd.valorCents)
+      : (cmd.modoValorParcelado ?? "total") === "parcela"
+        ? Array.from({ length: total }, () => cmd.valorCents)
+        : dividirParcelasCents(cmd.valorCents, total);
+
+    const serie: Lancamento[] = [];
+    for (let i = 0; i < total; i++) {
+      const dataLanc = isRecorrente ? avancarMesesData(cmd.data, i).toString() : cmd.data;
+      const dataVenc = avancarMesesData(vencimentoBase, i).toString();
+      const item = Lancamento.criar(
+        {
+          usuarioId: ator.usuarioId,
+          contaId: cmd.contaId,
+          categoriaId: cmd.categoriaId,
+          contaDestinoId: cmd.contaDestinoId,
+          tipo: cmd.tipo,
+          descricao: cmd.descricao,
+          valorCents: valoresParcelas[i]!,
+          data: dataLanc,
+          dataVencimento: dataVenc,
+          recorrente: isRecorrente,
+          parcelaAtual: i + 1,
+          parcelaTotal: total,
+        },
+        agora,
+      );
+      serie.push(i === 0 && cmd.jaPago ? item.pagar(agora) : item);
+    }
+
+    const ids = await this.lancamentos.inserirVarios(serie);
+    return this.buscarParaLista(ator, ids[0]!);
   }
 
   async atualizar(
     ator: Ator,
     id: number,
     cmd: RegistrarLancamentoCmd,
+    escopo: EscopoSerie = "unico",
   ): Promise<LinhaLancamentoLista> {
     const atual = await this.lancamentos.buscar(ator.usuarioId, id);
     if (atual === null) throw new NaoEncontradoError("Lançamento");
+    await this.garantirReferenciasDoDono(ator.usuarioId, cmd);
     const editado = atual.editar({ usuarioId: ator.usuarioId, ...cmd }, this.relogio.agora());
-    await this.lancamentos.atualizar(editado);
+    if (escopo === "proximos" && atual.serieId !== null) {
+      await this.lancamentos.atualizarSerieProximos(ator.usuarioId, atual, editado);
+    } else {
+      await this.lancamentos.atualizar(editado);
+    }
     return this.buscarParaLista(ator, id);
   }
 
-  async remover(ator: Ator, id: number): Promise<void> {
+  /** Impede IDOR cross-owner ao referenciar conta/categoria/destino de outro usuário. */
+  private async garantirReferenciasDoDono(
+    ownerId: number,
+    cmd: RegistrarLancamentoCmd,
+  ): Promise<void> {
+    const [conta, categoria, destino] = await Promise.all([
+      this.contas.buscar(ownerId, cmd.contaId),
+      this.categorias.buscar(ownerId, cmd.categoriaId),
+      cmd.contaDestinoId !== null
+        ? this.contas.buscar(ownerId, cmd.contaDestinoId)
+        : Promise.resolve(null),
+    ]);
+    if (conta === null || categoria === null) {
+      throw new NaoEncontradoError("Conta ou categoria");
+    }
+    if (cmd.contaDestinoId !== null && destino === null) {
+      throw new NaoEncontradoError("Conta de destino");
+    }
+  }
+
+  async remover(ator: Ator, id: number, escopo: EscopoSerie = "unico"): Promise<void> {
     const atual = await this.lancamentos.buscar(ator.usuarioId, id);
     if (atual === null) throw new NaoEncontradoError("Lançamento");
     atual.garantirExclusivel();
+    if (escopo === "proximos" && atual.serieId !== null) {
+      await this.lancamentos.removerSerieProximos(ator.usuarioId, atual);
+      return;
+    }
     await this.lancamentos.remover(ator.usuarioId, id);
   }
 
@@ -263,5 +534,453 @@ export class RelatoriosCasos {
     const hoje = this.relogio.hoje();
     const competencia = m === undefined ? Data.de(hoje).competencia() : Competencia.de(m);
     return this.lancamentos.resumo(ator.usuarioId, competencia.toString(), hoje);
+  }
+
+  async graficos(ator: Ator, m?: string): Promise<GraficosDoMes> {
+    const hoje = this.relogio.hoje();
+    const competencia = m === undefined ? Data.de(hoje).competencia() : Competencia.de(m);
+    return this.lancamentos.graficos(ator.usuarioId, competencia.toString());
+  }
+}
+
+export interface ItemPreviaComSugestao extends ItemExtraidoFatura {
+  categoriaSugeridaId: number | null;
+  duplicado: boolean;
+  atualizavel: boolean;
+}
+
+export interface ItemParaConciliacao {
+  chaveDedup: string;
+  data: string;
+  descricao: string;
+  valorCents: number;
+  parcelaAtual: number | null;
+  parcelaTotal: number | null;
+}
+
+export function normalizarDescricaoConciliacao(desc: string): string {
+  return desc
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\b(?:parcela\s*)?\d{1,2}\s*(?:\/|de)\s*\d{1,2}\b/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export interface IndiceConciliacao<T> {
+  porChave: Map<string, T[]>;
+  porAssinatura: Map<string, T[]>;
+}
+
+export function calcularJanelaDatas(
+  itens: ReadonlyArray<{ data: string }>,
+): { minData: string; maxData: string } | undefined {
+  if (itens.length === 0) return undefined;
+  let minData = itens[0]!.data;
+  let maxData = itens[0]!.data;
+  for (let i = 1; i < itens.length; i += 1) {
+    const d = itens[i]!.data;
+    if (d < minData) minData = d;
+    if (d > maxData) maxData = d;
+  }
+  return { minData, maxData };
+}
+
+export function criarIndiceConciliacao<
+  T extends {
+    id: number;
+    chaveDedup: string | null;
+    data: string;
+    descricao: string;
+    valorCents: number;
+    parcelaAtual: number | null;
+    parcelaTotal: number | null;
+  },
+>(existentes: T[]): IndiceConciliacao<T> {
+  const porChave = new Map<string, T[]>();
+  const porAssinatura = new Map<string, T[]>();
+  for (const e of existentes) {
+    if (e.chaveDedup !== null) {
+      const lista = porChave.get(e.chaveDedup) ?? [];
+      lista.push(e);
+      porChave.set(e.chaveDedup, lista);
+    }
+    const chaveAss = `${e.data}|${e.valorCents}|${normalizarDescricaoConciliacao(e.descricao)}`;
+    const listaAss = porAssinatura.get(chaveAss) ?? [];
+    listaAss.push(e);
+    porAssinatura.set(chaveAss, listaAss);
+  }
+  return { porChave, porAssinatura };
+}
+
+export function conciliarItemExistente<T extends {
+  id: number;
+  chaveDedup: string | null;
+  data: string;
+  descricao: string;
+  valorCents: number;
+  parcelaAtual: number | null;
+  parcelaTotal: number | null;
+}>(
+  item: ItemParaConciliacao,
+  existentesOuIndice: T[] | IndiceConciliacao<T>,
+  usados: Set<number>,
+): T | undefined {
+  const indice = Array.isArray(existentesOuIndice)
+    ? criarIndiceConciliacao(existentesOuIndice)
+    : existentesOuIndice;
+
+  const candidatosChave = indice.porChave.get(item.chaveDedup);
+  if (candidatosChave) {
+    const porChave = candidatosChave.find((e) => !usados.has(e.id));
+    if (porChave) {
+      usados.add(porChave.id);
+      return porChave;
+    }
+  }
+
+  const chaveAss = `${item.data}|${item.valorCents}|${normalizarDescricaoConciliacao(item.descricao)}`;
+  const candidatosAss = indice.porAssinatura.get(chaveAss);
+  if (!candidatosAss) return undefined;
+
+  const porAssinatura = candidatosAss.find(
+    (e) =>
+      !usados.has(e.id) &&
+      ((e.parcelaAtual === item.parcelaAtual && e.parcelaTotal === item.parcelaTotal) ||
+        e.parcelaAtual === null),
+  );
+  if (porAssinatura) {
+    usados.add(porAssinatura.id);
+  }
+  return porAssinatura;
+}
+
+export interface PreviaImportacaoResultado {
+  arquivoHash: string;
+  arquivoNome: string;
+  fonte: "pdf" | "xlsx" | "csv";
+  competencia: string;
+  dataVencimentoDetectada: string | null;
+  abasDisponiveis: string[];
+  colunasDisponiveis: string[];
+  mapeamentoUsado: {
+    colunaData: string | null;
+    colunaDescricao: string | null;
+    colunaValor: string | null;
+    colunaParcela: string | null;
+    colunaTipoCartao: string | null;
+    colunaNumCartao: string | null;
+  } | null;
+  itens: ItemPreviaComSugestao[];
+  totalCents: number;
+  qtdDuplicados: number;
+}
+
+const PALAVRAS_CATEGORIA: ReadonlyArray<{ termo: RegExp; categoria: string }> = [
+  { termo: /(ifood|restaurante|lanch|cafe|padaria|supermercado|mercado|atacad|pizza|burger|acai)/i, categoria: "Alimentação" },
+  { termo: /(uber|99|posto|combustivel|gasolina|estacionamento|pedagio|metro|onibus|passagem)/i, categoria: "Transporte" },
+  { termo: /(farmacia|drogaria|hospital|clinica|medico|odonto|exame|saude|unimed)/i, categoria: "Saúde" },
+  { termo: /(netflix|spotify|amazon|prime|disney|hbo|max|youtube|apple|google|icloud|assinatura|internet|vivo|claro|tim)/i, categoria: "Assinaturas" },
+  { termo: /(aluguel|condominio|energia|luz|agua|gas|iptu|leroy|construcao|moveis)/i, categoria: "Moradia" },
+];
+
+export function calcularDataFechamento(
+  competencia: string,
+  diaFechamento: number,
+  dataVencimento: string | null,
+): string {
+  const [anoStr, mesStr] = competencia.split("-");
+  const ano = Number(anoStr);
+  const mes = Number(mesStr);
+  const ultimoDia = (a: number, m: number): number => new Date(Date.UTC(a, m, 0)).getUTCDate();
+  const pad2 = (n: number): string => String(n).padStart(2, "0");
+
+  let anoFech = ano;
+  let mesFech = mes;
+  const diaVenc = dataVencimento ? Number(dataVencimento.slice(8, 10)) : null;
+  if (diaVenc !== null && diaFechamento >= diaVenc) {
+    if (mes === 1) {
+      anoFech = ano - 1;
+      mesFech = 12;
+    } else {
+      mesFech = mes - 1;
+    }
+  }
+  const diaFechEfetivo = Math.min(diaFechamento, ultimoDia(anoFech, mesFech));
+  return `${anoFech}-${pad2(mesFech)}-${pad2(diaFechEfetivo)}`;
+}
+
+export class CartoesCasos {
+  constructor(
+    private readonly cartoes: CartaoRepositorio,
+    private readonly contas: ContaRepositorio,
+    private readonly categorias: CategoriaRepositorio,
+    private readonly extrator: ExtratorFatura,
+    private readonly relogio: Clock,
+  ) {}
+
+  private competenciaAtual(): string {
+    return Data.de(this.relogio.hoje()).competencia().toString();
+  }
+
+  private enriquecerFatura(
+    fatura: FaturaDoCartao,
+    cartao: CartaoComResumo,
+  ): FaturaDoCartaoDetalhada {
+    const dataFechamento = calcularDataFechamento(
+      fatura.competencia,
+      cartao.cartao.diaFechamento,
+      fatura.dataVencimento,
+    );
+    const fechada = this.relogio.hoje() > dataFechamento;
+    const status = fatura.status === "aberta" && fechada ? "fechada" : fatura.status;
+    return {
+      ...fatura,
+      status,
+      dataFechamento,
+      dataVencimento: fatura.dataVencimento,
+      fechada,
+    };
+  }
+
+  async listar(ator: Ator, paginacao: Paginacao): Promise<{ itens: CartaoComResumo[]; total: number }> {
+    return this.cartoes.listar(ator.usuarioId, paginacao, this.relogio.hoje());
+  }
+
+  async criar(ator: Ator, cmd: CriarCartaoCmd): Promise<CartaoComResumo> {
+    const conta = await this.contas.buscar(ator.usuarioId, cmd.contaPagamentoId);
+    if (conta === null) throw new NaoEncontradoError("Conta de pagamento");
+
+    const cartao = Cartao.criar(
+      { usuarioId: ator.usuarioId, ...cmd },
+      this.relogio.agora(),
+    );
+    const id = await this.cartoes.inserir(cartao);
+    const criado = await this.cartoes.buscar(ator.usuarioId, id, this.relogio.hoje());
+    if (criado === null) throw new NaoEncontradoError("Cartão");
+    return criado;
+  }
+
+  async atualizar(ator: Ator, cmd: AtualizarCartaoCmd): Promise<CartaoComResumo> {
+    const hoje = this.relogio.hoje();
+    const atual = await this.cartoes.buscar(ator.usuarioId, cmd.id, hoje);
+    if (atual === null) throw new NaoEncontradoError("Cartão");
+
+    const conta = await this.contas.buscar(ator.usuarioId, cmd.contaPagamentoId);
+    if (conta === null) throw new NaoEncontradoError("Conta de pagamento");
+
+    const editado = atual.cartao.editar(
+      {
+        nome: cmd.nome,
+        bandeira: cmd.bandeira,
+        ultimosDigitos: cmd.ultimosDigitos,
+        limiteCents: cmd.limiteCents,
+        diaFechamento: cmd.diaFechamento,
+        contaPagamentoId: cmd.contaPagamentoId,
+      },
+      this.relogio.agora(),
+    );
+    await this.cartoes.atualizar(editado);
+    const depois = await this.cartoes.buscar(ator.usuarioId, cmd.id, hoje);
+    if (depois === null) throw new NaoEncontradoError("Cartão");
+    return depois;
+  }
+
+  async remover(ator: Ator, id: number): Promise<void> {
+    await this.cartoes.remover(ator.usuarioId, id);
+  }
+
+  async fatura(ator: Ator, cartaoId: number, m?: string): Promise<FaturaDoCartaoDetalhada> {
+    const comp = m === undefined ? this.competenciaAtual() : Competencia.de(m).toString();
+    const cartao = await this.cartoes.buscar(ator.usuarioId, cartaoId, this.relogio.hoje());
+    if (cartao === null) throw new NaoEncontradoError("Cartão");
+    const fatura = await this.cartoes.fatura(ator.usuarioId, cartaoId, comp);
+    return this.enriquecerFatura(fatura, cartao);
+  }
+
+  async pagarFatura(
+    ator: Ator,
+    cartaoId: number,
+    m: string,
+    contaPagamentoId?: number,
+  ): Promise<FaturaDoCartaoDetalhada> {
+    const comp = Competencia.de(m).toString();
+    const cartao = await this.cartoes.buscar(ator.usuarioId, cartaoId, this.relogio.hoje());
+    if (cartao === null) throw new NaoEncontradoError("Cartão");
+
+    if (contaPagamentoId !== undefined) {
+      const conta = await this.contas.buscar(ator.usuarioId, contaPagamentoId);
+      if (conta === null) throw new NaoEncontradoError("Conta de pagamento");
+    }
+
+    const alteradas = await this.cartoes.pagarFatura(
+      ator.usuarioId,
+      cartaoId,
+      comp,
+      this.relogio.agora(),
+      contaPagamentoId,
+    );
+    if (alteradas === 0) {
+      throw new ConflitoDeEstadoError("Não há lançamentos pendentes nesta fatura");
+    }
+    const fatura = await this.cartoes.fatura(ator.usuarioId, cartaoId, comp);
+    return this.enriquecerFatura(fatura, cartao);
+  }
+
+  async desfazerPagamentoFatura(
+    ator: Ator,
+    cartaoId: number,
+    m: string,
+  ): Promise<FaturaDoCartaoDetalhada> {
+    const comp = Competencia.de(m).toString();
+    const cartao = await this.cartoes.buscar(ator.usuarioId, cartaoId, this.relogio.hoje());
+    if (cartao === null) throw new NaoEncontradoError("Cartão");
+
+    const alteradas = await this.cartoes.desfazerPagamentoFatura(
+      ator.usuarioId,
+      cartaoId,
+      comp,
+      this.relogio.agora(),
+    );
+    if (alteradas === 0) {
+      throw new ConflitoDeEstadoError("Esta fatura não possui lançamentos pagos");
+    }
+    const fatura = await this.cartoes.fatura(ator.usuarioId, cartaoId, comp);
+    return this.enriquecerFatura(fatura, cartao);
+  }
+
+  async previaImportacao(
+    ator: Ator,
+    cartaoId: number,
+    opcoes: {
+      competencia: string;
+      arquivoNome: string;
+      buffer: Buffer;
+      senhaPdf?: string;
+      mapeamento?: MapeamentoXlsx;
+    },
+  ): Promise<PreviaImportacaoResultado> {
+    const comp = Competencia.de(opcoes.competencia).toString();
+    const cartao = await this.cartoes.buscar(ator.usuarioId, cartaoId, this.relogio.hoje());
+    if (cartao === null) throw new NaoEncontradoError("Cartão");
+
+    const extraido = await this.extrator.extrair({
+      cartaoId,
+      competencia: comp,
+      arquivoNome: opcoes.arquivoNome,
+      buffer: opcoes.buffer,
+      senhaPdf: opcoes.senhaPdf,
+      mapeamento: opcoes.mapeamento,
+    });
+
+    const competenciaEfetiva = extraido.dataVencimentoDetectada
+      ? extraido.dataVencimentoDetectada.slice(0, 7)
+      : comp;
+
+    const janela = calcularJanelaDatas(extraido.itens);
+    const [existentes, listaCats] = await Promise.all([
+      janela
+        ? this.cartoes.listarItensExistentes(ator.usuarioId, cartaoId, janela)
+        : Promise.resolve([]),
+      this.categorias.listar(ator.usuarioId, { page: 1, pageSize: 100 }),
+    ]);
+
+    const catPorNome = new Map(listaCats.itens.map((c) => [c.nome.toLowerCase(), c.id]));
+    const fallbackCatId =
+      catPorNome.get("outros") ?? listaCats.itens[0]?.id ?? null;
+
+    const sugerirCategoria = (desc: string): number | null => {
+      for (const regra of PALAVRAS_CATEGORIA) {
+        if (regra.termo.test(desc)) {
+          const id = catPorNome.get(regra.categoria.toLowerCase());
+          if (id !== undefined) return id;
+        }
+      }
+      return fallbackCatId;
+    };
+
+    const indice = criarIndiceConciliacao(existentes);
+    const usados = new Set<number>();
+    let totalCents = 0;
+    let qtdDuplicados = 0;
+    const itens: ItemPreviaComSugestao[] = extraido.itens.map((item) => {
+      const existente = conciliarItemExistente(item, indice, usados);
+      const duplicado = Boolean(existente);
+      const atualizavel = Boolean(
+        existente &&
+          (existente.faturaCompetencia !== competenciaEfetiva ||
+            (extraido.dataVencimentoDetectada !== null &&
+              existente.faturaVencimento !== extraido.dataVencimentoDetectada) ||
+            (item.cartaoTipo !== null && existente.cartaoTipo !== item.cartaoTipo) ||
+            (item.cartaoFinal !== null && existente.cartaoFinal !== item.cartaoFinal) ||
+            (item.parcelaAtual !== null && existente.parcelaAtual !== item.parcelaAtual) ||
+            (item.parcelaTotal !== null && existente.parcelaTotal !== item.parcelaTotal)),
+      );
+      if (duplicado) qtdDuplicados += 1;
+      totalCents += item.valorCents;
+      return {
+        ...item,
+        categoriaSugeridaId: sugerirCategoria(item.descricao),
+        duplicado,
+        atualizavel,
+      };
+    });
+
+    return {
+      arquivoHash: extraido.arquivoHash,
+      arquivoNome: extraido.arquivoNome,
+      fonte: extraido.fonte,
+      competencia: competenciaEfetiva,
+      dataVencimentoDetectada: extraido.dataVencimentoDetectada,
+      abasDisponiveis: extraido.abasDisponiveis,
+      colunasDisponiveis: extraido.colunasDisponiveis,
+      mapeamentoUsado: extraido.mapeamentoUsado,
+      itens,
+      totalCents,
+      qtdDuplicados,
+    };
+  }
+
+  async confirmarImportacao(
+    ator: Ator,
+    cartaoId: number,
+    cmd: ConfirmarImportacaoCmd,
+  ): Promise<ResultadoImportacaoFatura> {
+    const comp = Competencia.de(cmd.competencia).toString();
+    const dataVencimento = Data.de(cmd.dataVencimento).toString();
+    const cartao = await this.cartoes.buscar(ator.usuarioId, cartaoId, this.relogio.hoje());
+    if (cartao === null) throw new NaoEncontradoError("Cartão");
+
+    const catIdsUnicos = [...new Set(cmd.itens.map((i) => i.categoriaId))];
+    const categoriasEncontradas = await Promise.all(
+      catIdsUnicos.map((cid) => this.categorias.buscar(ator.usuarioId, cid)),
+    );
+    if (categoriasEncontradas.some((c) => c === null)) {
+      throw new NaoEncontradoError("Categoria");
+    }
+
+    return this.cartoes.confirmarImportacao({
+      ownerId: ator.usuarioId,
+      cartaoId,
+      contaPagamentoId: cartao.cartao.contaPagamentoId,
+      competencia: comp,
+      dataVencimento,
+      arquivoHash: cmd.arquivoHash,
+      arquivoNome: cmd.arquivoNome,
+      fonte: cmd.fonte,
+      agoraIso: this.relogio.agora(),
+      itens: cmd.itens.map((i) => ({
+        chaveDedup: i.chaveDedup,
+        data: Data.de(i.data).toString(),
+        descricao: i.descricao.trim(),
+        valorCents: i.valorCents,
+        categoriaId: i.categoriaId,
+        parcelaAtual: i.parcelaAtual ?? null,
+        parcelaTotal: i.parcelaTotal ?? null,
+        cartaoTipo: i.cartaoTipo ?? null,
+        cartaoFinal: i.cartaoFinal ?? null,
+      })),
+    });
   }
 }

@@ -16,6 +16,7 @@ const TITULOS: Record<string, string> = {
   "/problems/not-found": "Não encontrado",
   "/problems/conflict": "Conflito",
   "/problems/domain-rule": "Regra de negócio",
+  "/problems/rate-limited": "Muitas tentativas",
   "/problems/internal-error": "Erro interno",
 };
 
@@ -25,6 +26,7 @@ const typeDoStatus = (status: number): string => {
   if (status === 404) return "/problems/not-found";
   if (status === 409) return "/problems/conflict";
   if (status === 422) return "/problems/domain-rule";
+  if (status === 429) return "/problems/rate-limited";
   return "/problems/internal-error";
 };
 

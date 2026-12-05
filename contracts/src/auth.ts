@@ -13,7 +13,8 @@ import { z } from "zod";
 const senhaSchema = z
   .string()
   .min(8, "a senha precisa de pelo menos 8 caracteres")
-  .max(128);
+  .max(128)
+  .regex(/\S/, "a senha não pode conter apenas espaços");
 
 /** `GET /auth/status` → público (veredito Spidey→Stark A4). */
 export const authStatusSchema = z.object({

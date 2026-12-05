@@ -24,6 +24,14 @@ watch(
 </script>
 
 <template>
+  <!-- Filtro SVG global com seed fixo para ornamentos/bordas Hand-Drawn Sketch -->
+  <svg width="0" height="0" class="sr-only" aria-hidden="true" focusable="false">
+    <filter id="sketch-wobble">
+      <feTurbulence type="fractalNoise" baseFrequency="0.025" numOctaves="2" seed="7" result="n" />
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="2.2" xChannelSelector="R" yChannelSelector="G" />
+    </filter>
+  </svg>
+
   <!-- Boot: skelêtone do próprio layout (§4.2-3), nunca spinner central -->
   <div
     v-if="sessao.inicializando"

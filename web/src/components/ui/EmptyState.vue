@@ -14,7 +14,7 @@ defineProps<{
 </script>
 
 <template>
-  <div class="p-10 text-center">
+  <div class="p-6 text-center sm:p-10">
     <component
       :is="icone ?? icones.buscar"
       class="mx-auto h-6 w-6 text-zinc-500"

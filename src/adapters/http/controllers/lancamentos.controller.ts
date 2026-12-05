@@ -7,12 +7,14 @@ import { Controller, Delete, Get, HttpCode, Post, Put } from "@nestjs/common";
 import {
   atualizarLancamentoSchema,
   criarLancamentoSchema,
+  excluirLancamentoQuerySchema,
   idParamSchema,
   listaLancamentosQuerySchema,
 } from "@orcamento-familiar/contracts";
 import type {
   AtualizarLancamento,
   CriarLancamento,
+  ExcluirLancamentoQuery,
   LancamentoLista as LancamentoDto,
   ListaLancamentos,
   ListaLancamentosQuery,
@@ -36,7 +38,9 @@ export class LancamentosController {
       pageSize: query.pageSize,
       ordem: query.order,
       status: query.status,
+      tipo: query.tipo,
       m: query.m,
+      incluirItensCartao: query.incluirItensCartao === "true",
     });
     return pagina(itens.map(paraLancamento), total, query.page, query.pageSize);
   }
@@ -46,7 +50,15 @@ export class LancamentosController {
     @AtorParam() ator: Ator,
     @ZodBody(criarLancamentoSchema) dto: CriarLancamento,
   ): Promise<LancamentoDto> {
-    return paraLancamento(await this.casos.criar(ator, this.cmd(dto)));
+    return paraLancamento(
+      await this.casos.criar(ator, {
+        ...this.cmd(dto),
+        jaPago: dto.jaPago,
+        repeticao: dto.repeticao,
+        quantidadeRepeticoes: dto.quantidadeRepeticoes,
+        modoValorParcelado: dto.modoValorParcelado,
+      }),
+    );
   }
 
   @Put(":id")
@@ -55,13 +67,17 @@ export class LancamentosController {
     @ZodParam(idParamSchema) params: { id: number },
     @ZodBody(atualizarLancamentoSchema) dto: AtualizarLancamento,
   ): Promise<LancamentoDto> {
-    return paraLancamento(await this.casos.atualizar(ator, params.id, this.cmd(dto)));
+    return paraLancamento(await this.casos.atualizar(ator, params.id, this.cmd(dto), dto.escopo));
   }
 
   @Delete(":id")
   @HttpCode(204)
-  async remover(@AtorParam() ator: Ator, @ZodParam(idParamSchema) params: { id: number }): Promise<void> {
-    await this.casos.remover(ator, params.id);
+  async remover(
+    @AtorParam() ator: Ator,
+    @ZodParam(idParamSchema) params: { id: number },
+    @ZodQuery(excluirLancamentoQuerySchema) query: ExcluirLancamentoQuery,
+  ): Promise<void> {
+    await this.casos.remover(ator, params.id, query.escopo);
   }
 
   @Post(":id/pagar")
@@ -87,6 +103,7 @@ export class LancamentosController {
     descricao: string;
     valorCents: number;
     data: string;
+    dataVencimento: string;
     contaDestinoId: number | null;
   } {
     return {
@@ -96,6 +113,7 @@ export class LancamentosController {
       descricao: dto.descricao,
       valorCents: dto.valorCents,
       data: dto.data,
+      dataVencimento: dto.dataVencimento ?? dto.data,
       contaDestinoId: dto.contaDestinoId ?? null,
     };
   }

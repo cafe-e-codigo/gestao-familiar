@@ -1,12 +1,14 @@
-import { computed, ref, watch } from "vue";
+import { computed, ref, watch, type Ref } from "vue";
 import { ErroApi } from "@/api/http";
 import {
   lancamentos,
   type EdicaoLancamento,
   type EntradaLancamento,
+  type EscopoSerieLancamento,
   type ItemLancamento,
   type OrdemLista,
   type StatusFiltro,
+  type TipoMovimento,
 } from "@/api/modules/lancamentos";
 import { useInvalidacaoStore } from "@/stores/invalidacao";
 import { useToastStore } from "@/stores/toast";
@@ -23,12 +25,18 @@ export function useLancamentos(
   opcoes: {
     pageSize?: number;
     status?: StatusFiltro;
+    tipo?: Ref<TipoMovimento | undefined>;
+    m?: Ref<string | undefined>;
     order?: OrdemLista;
+    incluirItensCartao?: Ref<boolean>;
   } = {},
 ) {
   const pageSize = opcoes.pageSize ?? 100;
   const status = opcoes.status;
+  const tipo = opcoes.tipo;
+  const m = opcoes.m;
   const order = opcoes.order ?? "data_desc";
+  const incluirItensCartao = opcoes.incluirItensCartao;
   const invalidacao = useInvalidacaoStore();
   const toast = useToastStore();
 
@@ -49,7 +57,15 @@ export function useLancamentos(
     carregando.value = true;
     erro.value = null;
     try {
-      const resposta = await lancamentos.listar({ page: 1, pageSize, status, order });
+      const resposta = await lancamentos.listar({
+        page: 1,
+        pageSize,
+        status,
+        tipo: tipo?.value,
+        m: m?.value,
+        order,
+        incluirItensCartao: incluirItensCartao?.value,
+      });
       if (minhaVez !== sequencia) return;
       itens.value = resposta.itens;
       total.value = resposta.total;
@@ -73,7 +89,10 @@ export function useLancamentos(
         page: proxima,
         pageSize,
         status,
+        tipo: tipo?.value,
+        m: m?.value,
         order,
+        incluirItensCartao: incluirItensCartao?.value,
       });
       if (minhaVez !== sequencia) return;
       itens.value = [...itens.value, ...resposta.itens];
@@ -104,10 +123,13 @@ export function useLancamentos(
     return atualizado;
   }
 
-  async function excluir(id: number): Promise<void> {
-    await lancamentos.excluir(id);
+  async function excluir(id: number, escopo?: EscopoSerieLancamento): Promise<void> {
+    await lancamentos.excluir(id, escopo);
     invalidar();
-    toast.mostrar("Lançamento excluído.", "sucesso");
+    toast.mostrar(
+      escopo === "proximos" ? "Lançamentos da série excluídos." : "Lançamento excluído.",
+      "sucesso",
+    );
   }
 
   /** Toggle otimista (snapshot) — rollback + re-fetch em erro (INV-UI-1.3). */
@@ -126,10 +148,15 @@ export function useLancamentos(
         item.pagoEm = atualizado.pagoEm;
       }
       invalidar();
-      toast.mostrar(
-        proximo === "pago" ? "Lançamento marcado como pago." : "Pagamento desfeito.",
-        "sucesso",
-      );
+      const mensagemSucesso =
+        item.tipo === "entrada"
+          ? proximo === "pago"
+            ? "Lançamento marcado como recebido."
+            : "Recebimento desfeito."
+          : proximo === "pago"
+            ? "Lançamento marcado como pago."
+            : "Pagamento desfeito.";
+      toast.mostrar(mensagemSucesso, "sucesso");
     } catch (falha) {
       item.status = anterior.status;
       item.pagoEm = anterior.pagoEm;
@@ -144,7 +171,10 @@ export function useLancamentos(
   const pagar = (item: ItemLancamento) => alternarPagamento(item, "pago");
   const desfazerPagamento = (item: ItemLancamento) => alternarPagamento(item, "pendente");
 
-  watch(() => invalidacao.token, () => void carregar());
+  watch(
+    [() => invalidacao.token, () => incluirItensCartao?.value, () => tipo?.value, () => m?.value],
+    () => void carregar(),
+  );
   void carregar();
 
   return {

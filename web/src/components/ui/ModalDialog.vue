@@ -1,17 +1,8 @@
 <script setup lang="ts">
-import { nextTick, onMounted, ref, watch } from "vue";
+import { nextTick, onMounted, onUnmounted, ref, useId, watch } from "vue";
 import { icones } from "@/app/icons";
 import { useSessaoStore } from "@/stores/session";
 
-/**
- * SPEC-UI §4.1 / §6 A2 — `<dialog>` NATIVO:
- * `showModal()` dá foco preso, `Esc` e retorno de foco ao gatilho de graça
- * (WAI-ARIA APG Dialog). Modal DIRIGIDO POR ROTA (§4.2-5): a página abre por
- * `?novo=1`/`?editar=<id>` e o voltar fecha.
- *
- * Também registra "form aberto" na store de sessão (INV-UI-1.4): 401 com form
- * aberto vira banner, sem redirect.
- */
 const props = defineProps<{
   aberto: boolean;
   titulo: string;
@@ -24,13 +15,18 @@ const emit = defineEmits<{ fechar: [] }>();
 const sessao = useSessaoStore();
 const dialogo = ref<HTMLDialogElement | null>(null);
 const cabecalho = ref<HTMLHeadingElement | null>(null);
+const tituloId = `ui-dialogo-titulo-${useId()}`;
 let focoAnterior: HTMLElement | null = null;
+let contabilizado = false;
 
 async function abrir() {
   const elemento = dialogo.value;
   if (!elemento || elemento.open) return;
   focoAnterior = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  sessao.abrirForm();
+  if (!contabilizado) {
+    sessao.abrirForm();
+    contabilizado = true;
+  }
   elemento.showModal();
   await nextTick();
   cabecalho.value?.focus();
@@ -42,7 +38,10 @@ function fechar() {
 }
 
 function aoFechar() {
-  sessao.fecharForm();
+  if (contabilizado) {
+    sessao.fecharForm();
+    contabilizado = false;
+  }
   focoAnterior?.focus();
   focoAnterior = null;
   if (props.aberto) emit("fechar");
@@ -50,6 +49,13 @@ function aoFechar() {
 
 onMounted(() => {
   if (props.aberto) void abrir();
+});
+
+onUnmounted(() => {
+  if (contabilizado) {
+    sessao.fecharForm();
+    contabilizado = false;
+  }
 });
 
 watch(
@@ -65,19 +71,21 @@ watch(
   <dialog
     ref="dialogo"
     class="ui-dialog"
-    aria-labelledby="ui-dialogo-titulo"
+    :aria-labelledby="tituloId"
     @close="aoFechar"
     @cancel.prevent="fechar"
     @click.self="fechar"
   >
-    <div class="nb-panel rounded-t-2xl bg-background p-5 sm:rounded-2xl sm:p-6">
-      <div class="mb-6 flex items-start justify-between gap-4">
+    <div class="nb-panel flex max-h-[85dvh] flex-col overflow-hidden bg-background">
+      <div
+        class="flex shrink-0 items-start justify-between gap-4 border-b border-zinc-200 px-5 py-4 sm:px-6"
+      >
         <div class="min-w-0">
           <p class="text-[10px] font-bold uppercase tracking-[.16em] text-zinc-600">
             {{ eyebrow ?? "Ação rápida" }}
           </p>
           <h2
-            id="ui-dialogo-titulo"
+            :id="tituloId"
             ref="cabecalho"
             tabindex="-1"
             class="mt-1 font-display text-2xl font-bold outline-none"
@@ -95,7 +103,17 @@ watch(
           <component :is="icones.fechar" class="h-4 w-4" aria-hidden="true" />
         </button>
       </div>
-      <slot />
+
+      <div class="ui-dialog-body min-h-0 flex-1 overflow-y-auto px-5 py-4 sm:px-6">
+        <slot />
+      </div>
+
+      <div
+        v-if="$slots.footer"
+        class="shrink-0 border-t border-zinc-200 bg-background px-5 py-4 sm:px-6"
+      >
+        <slot name="footer" />
+      </div>
     </div>
   </dialog>
 </template>
@@ -104,9 +122,10 @@ watch(
 .ui-dialog {
   background: transparent;
   border: 0;
-  padding: 0;
-  max-width: 32rem;
-  width: calc(100% - 2rem);
+  padding: 8px;
+  overflow: visible;
+  max-width: 33rem;
+  width: calc(100% - 1rem);
   margin: auto;
   color: inherit;
 }
@@ -116,12 +135,17 @@ watch(
   backdrop-filter: blur(2px);
 }
 
-/* §8-5 — bottom-sheet no mobile, centralizado em sm+ */
+.ui-dialog-body {
+  scrollbar-gutter: stable;
+}
+
+/* §8-5 — bottom-sheet no mobile mantendo bordas e sombra completas */
 @media (max-width: 639px) {
   .ui-dialog {
     margin: auto 0 0;
     width: 100%;
     max-width: 100%;
+    padding: 8px 10px 10px;
   }
 }
 </style>
