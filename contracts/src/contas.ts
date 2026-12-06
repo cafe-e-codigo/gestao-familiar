@@ -24,6 +24,7 @@ export const criarContaSchema = z
     nome: nomeSchema,
     tipo: tipoContaSchema,
     saldoInicialCents: centavosSchema.default(0),
+    principal: z.boolean().optional(),
   })
   .strict();
 
@@ -33,6 +34,7 @@ export const atualizarContaSchema = z
     nome: nomeSchema,
     tipo: tipoContaSchema,
     saldoInicialCents: centavosSchema,
+    principal: z.boolean().optional(),
   })
   .strict();
 
@@ -44,6 +46,7 @@ export const contaSchema = z.object({
   saldoInicialCents: centavosSchema,
   saldoDisponivelCents: centavosSchema,
   saldoProjetadoCents: centavosSchema,
+  principal: z.boolean(),
 });
 
 /** `GET /contas` — lista paginada (§5.4); `?m=` NÃO existe em `/contas` (§5.5). */
@@ -161,6 +164,29 @@ export const extratoContaSchema = z.object({
 
 export const fonteImportacaoExtratoSchema = z.enum(["ofx", "csv", "xlsx"]);
 
+export const classificacaoPreviaExtratoSchema = z.enum([
+  "novo",
+  "duplicado",
+  "possivel_duplicata_manual",
+  "pagamento_fatura",
+]);
+
+export const matchLancamentoExtratoSchema = z.object({
+  id: z.number().int().positive(),
+  descricao: z.string(),
+  data: dataSchema,
+  valorCents: centavosSchema,
+  status: z.enum(["pago", "pendente"]),
+});
+
+export const matchFaturaExtratoSchema = z.object({
+  cartaoId: z.number().int().positive(),
+  cartaoNome: z.string(),
+  competencia: z.string(),
+  valorCents: centavosSchema,
+  paga: z.boolean(),
+});
+
 export const itemPreviaExtratoSchema = z.object({
   chaveDedup: z.string(),
   data: dataSchema,
@@ -169,6 +195,9 @@ export const itemPreviaExtratoSchema = z.object({
   valorCents: centavosSchema,
   categoriaSugeridaId: z.number().int().positive(),
   duplicado: z.boolean(),
+  classificacao: classificacaoPreviaExtratoSchema,
+  matchExistente: matchLancamentoExtratoSchema.nullable().optional(),
+  matchFatura: matchFaturaExtratoSchema.nullable().optional(),
 });
 
 export const previaImportacaoExtratoSchema = z.object({
@@ -177,6 +206,8 @@ export const previaImportacaoExtratoSchema = z.object({
   fonte: fonteImportacaoExtratoSchema,
   totalLidos: z.number().int().nonnegative(),
   totalDuplicados: z.number().int().nonnegative(),
+  totalConciliaveis: z.number().int().nonnegative().optional(),
+  totalFaturasCartao: z.number().int().nonnegative().optional(),
   saldoExtratoCents: centavosSchema.nullable(),
   itens: z.array(itemPreviaExtratoSchema),
 });
@@ -196,6 +227,7 @@ export const confirmarImportacaoExtratoSchema = z
           descricao: z.string().trim().min(1).max(120),
           valorCents: centavosSchema.refine((v) => v > 0, "valor deve ser maior que zero"),
           categoriaId: z.number().int().positive(),
+          conciliarComId: z.number().int().positive().optional(),
         }),
       )
       .min(1, "selecione ao menos 1 lançamento para importar"),
@@ -204,6 +236,7 @@ export const confirmarImportacaoExtratoSchema = z
 
 export const resultadoImportacaoExtratoSchema = z.object({
   importados: z.number().int().nonnegative(),
+  conciliados: z.number().int().nonnegative().optional(),
   ignoradosDuplicados: z.number().int().nonnegative(),
   totalEntradasCents: centavosSchema,
   totalSaidasCents: centavosSchema,
@@ -223,6 +256,9 @@ export type ExportarExtratoQuery = z.infer<typeof exportarExtratoQuerySchema>;
 export type MovimentoExtrato = z.infer<typeof movimentoExtratoSchema>;
 export type ExtratoConta = z.infer<typeof extratoContaSchema>;
 export type FonteImportacaoExtrato = z.infer<typeof fonteImportacaoExtratoSchema>;
+export type ClassificacaoPreviaExtrato = z.infer<typeof classificacaoPreviaExtratoSchema>;
+export type MatchLancamentoExtrato = z.infer<typeof matchLancamentoExtratoSchema>;
+export type MatchFaturaExtrato = z.infer<typeof matchFaturaExtratoSchema>;
 export type ItemPreviaExtrato = z.infer<typeof itemPreviaExtratoSchema>;
 export type PreviaImportacaoExtrato = z.infer<typeof previaImportacaoExtratoSchema>;
 export type ConfirmarImportacaoExtrato = z.infer<typeof confirmarImportacaoExtratoSchema>;

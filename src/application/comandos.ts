@@ -10,6 +10,7 @@ export interface CriarContaCmd {
   readonly nome: string;
   readonly tipo: TipoConta;
   readonly saldoInicialCents: number;
+  readonly principal?: boolean;
 }
 
 export interface AtualizarContaCmd extends CriarContaCmd {
@@ -50,6 +51,7 @@ export interface ListarLancamentosCmd {
   readonly status?: "pago" | "pendente";
   readonly tipo?: TipoLancamento;
   readonly m?: string;
+  readonly contaId?: number;
   readonly incluirItensCartao?: boolean;
 }
 
@@ -118,5 +120,6 @@ export interface ConfirmarImportacaoExtratoCmd {
     readonly descricao: string;
     readonly valorCents: number;
     readonly categoriaId: number;
+    readonly conciliarComId?: number;
   }>;
 }

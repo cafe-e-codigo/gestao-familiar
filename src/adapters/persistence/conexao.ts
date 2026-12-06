@@ -2,6 +2,7 @@
  * Connection factory PostgreSQL — Pool `pg` com validação fail-fast de
  * `DATABASE_URL` no boot, helper transacional e encerramento gracioso.
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 import { Pool } from "pg";
 import type { PoolClient, QueryResult, QueryResultRow } from "pg";
 
@@ -24,6 +25,8 @@ function mascararUrl(databaseUrl: string): string {
 }
 
 export class Conexao {
+  private readonly txContext = new AsyncLocalStorage<PoolClient>();
+
   private constructor(
     readonly pool: Pool,
     readonly descricaoSegura: string,
@@ -50,14 +53,22 @@ export class Conexao {
     sql: string,
     params: unknown[] = [],
   ): Promise<QueryResult<T>> {
+    const clientAtivo = this.txContext.getStore();
+    if (clientAtivo) {
+      return clientAtivo.query<T>(sql, params);
+    }
     return this.pool.query<T>(sql, params);
   }
 
   async transacao<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
+    const clientAtivo = this.txContext.getStore();
+    if (clientAtivo) {
+      return fn(clientAtivo);
+    }
     const client = await this.pool.connect();
     try {
       await client.query("BEGIN");
-      const resultado = await fn(client);
+      const resultado = await this.txContext.run(client, () => fn(client));
       await client.query("COMMIT");
       return resultado;
     } catch (erro) {

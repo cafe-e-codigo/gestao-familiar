@@ -6,9 +6,9 @@ import { consulta, requisitar } from "../http";
  * (SPEC-TECH §5.5). A competência nunca vem da API sem passar pela store.
  */
 export const relatorios = {
-  resumo: (m: string | null = null) =>
-    requisitar<Resumo>(`/api/relatorios/resumo${consulta({ m: m ?? undefined })}`),
+  resumo: (m: string | null = null, contaId?: number) =>
+    requisitar<Resumo>(`/api/relatorios/resumo${consulta({ m: m ?? undefined, contaId })}`),
 
-  graficos: (m: string | null = null) =>
-    requisitar<GraficosResumo>(`/api/relatorios/graficos${consulta({ m: m ?? undefined })}`),
+  graficos: (m: string | null = null, contaId?: number) =>
+    requisitar<GraficosResumo>(`/api/relatorios/graficos${consulta({ m: m ?? undefined, contaId })}`),
 };

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { RouterLink, useRouter } from "vue-router";
+import { RouterLink, useRoute, useRouter } from "vue-router";
 import { icones } from "@/app/icons";
 import { useCompetencia } from "@/composables/useCompetencia";
+import { useContas } from "@/composables/useContas";
 import { useDate } from "@/composables/useDate";
 import { useGraficosResumo } from "@/composables/useGraficosResumo";
 import { useLancamentos } from "@/composables/useLancamentos";
@@ -16,6 +17,7 @@ import MetricCard from "@/components/ui/MetricCard.vue";
 import MoneyValue from "@/components/ui/MoneyValue.vue";
 import SectionTitle from "@/components/ui/SectionTitle.vue";
 import UiPanel from "@/components/ui/UiPanel.vue";
+import UiSelect from "@/components/ui/UiSelect.vue";
 import UiSkeleton from "@/components/ui/UiSkeleton.vue";
 
 /**
@@ -25,33 +27,101 @@ import UiSkeleton from "@/components/ui/UiSkeleton.vue";
  *  - sem gráfico, sem sino, sem indicador de saúde;
  *  - `?m=` só escopa os cards (A3); lista nunca recebe competência em P0.
  */
+const route = useRoute();
 const router = useRouter();
 const { formatarBR, formatarCompetenciaBR } = useDate();
 
 /** `?m=` resolve na rota antes de qualquer chamada (§5.4) — só escopa os cards. */
 const { m } = useCompetencia();
 
-const { dados: resumo, carregando, erro, carregar } = useResumo(m);
+const {
+  itens: listaContas,
+  carregando: carregandoContas,
+  erro: erroContas,
+} = useContas();
+
+const contasProntas = computed(
+  () => !carregandoContas.value || listaContas.value.length > 0 || erroContas.value !== null,
+);
+
+const contaPrincipal = computed(
+  () => listaContas.value.find((c) => c.principal) ?? listaContas.value[0] ?? null,
+);
+
+const valorSelectConta = computed<string>(() => {
+  const bruto = route.query.conta;
+  if (bruto === "todas") return "todas";
+  if (typeof bruto === "string" && /^\d+$/.test(bruto)) {
+    const id = Number(bruto);
+    if (listaContas.value.some((c) => c.id === id)) return String(id);
+  }
+  return contaPrincipal.value ? String(contaPrincipal.value.id) : "todas";
+});
+
+const contaIdSelecionada = computed<number | undefined>(() => {
+  if (valorSelectConta.value === "todas") return undefined;
+  const id = Number(valorSelectConta.value);
+  return Number.isInteger(id) && id > 0 ? id : undefined;
+});
+
+const contaAtiva = computed(
+  () => listaContas.value.find((c) => c.id === contaIdSelecionada.value) ?? null,
+);
+
+const opcoesContaVisao = computed(() => [
+  ...listaContas.value.map((c) => ({
+    valor: String(c.id),
+    rotulo: c.principal ? `${c.nome} ★ (Principal)` : c.nome,
+  })),
+  { valor: "todas", rotulo: "Todas as contas (Consolidado)" },
+]);
+
+function selecionarConta(novoValor: string | number) {
+  const valor = String(novoValor);
+  void router.replace({
+    query: {
+      ...route.query,
+      conta: valor,
+    },
+  });
+}
+
+const { dados: resumo, carregando, erro, carregar } = useResumo(
+  m,
+  contaIdSelecionada,
+  contasProntas,
+);
 const {
   dados: graficos,
   carregando: carregandoGraficos,
   erro: erroGraficos,
   carregar: recarregarGraficos,
-} = useGraficosResumo(m);
+} = useGraficosResumo(m, contaIdSelecionada, contasProntas);
 
 const {
   itens: ultimos,
   carregando: carregandoUltimos,
   erro: erroUltimos,
   carregar: recarregarUltimos,
-} = useLancamentos({ pageSize: 5, order: "data_desc" });
+} = useLancamentos({
+  pageSize: 5,
+  order: "data_desc",
+  contaId: contaIdSelecionada,
+  habilitado: contasProntas,
+});
 
 const {
   itens: proximos,
   carregando: carregandoProximos,
   erro: erroProximos,
   carregar: recarregarProximos,
-} = useLancamentos({ pageSize: 3, status: "pendente", order: "data_asc" });
+} = useLancamentos({
+  pageSize: 3,
+  status: "pendente",
+  order: "data_asc",
+  contaId: contaIdSelecionada,
+  habilitado: contasProntas,
+});
 
 const totalAtrasados = computed(() => resumo.value?.atrasadosGlobais.totalCents ?? 0);
 const semDados = computed(() => !carregando.value && !erro.value && resumo.value === null);
@@ -68,7 +138,18 @@ function irParaLancamentos() {
         <p class="text-[10px] font-bold uppercase tracking-[.18em] text-zinc-600">Painel financeiro</p>
         <h2 class="font-display text-2xl leading-tight">Visão Geral</h2>
       </div>
-      <CompetenciaNav :m="m" />
+      <div class="flex flex-wrap items-center gap-2.5">
+        <div v-if="listaContas.length > 0" class="min-w-[220px]">
+          <UiSelect
+            id="visao-geral-conta"
+            :model-value="valorSelectConta"
+            :opcoes="opcoesContaVisao"
+            aria-label="Filtrar visão geral por conta"
+            @update:model-value="selecionarConta"
+          />
+        </div>
+        <CompetenciaNav :m="m" />
+      </div>
     </div>
 
     <!-- Erro de leitura (§7): mensagem + "Tentar novamente", sem tela branca -->
@@ -91,10 +172,13 @@ function irParaLancamentos() {
 
     <!-- §4.2-1 — os 4 números (G1) -->
     <div v-else-if="resumo" class="animate-rise grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
-      <MetricCard rotulo="Saldo consolidado" :icone="icones.saldo">
+      <MetricCard
+        :rotulo="contaAtiva ? `Saldo · ${contaAtiva.nome}` : 'Saldo consolidado'"
+        :icone="icones.saldo"
+      >
         <template #valor><MoneyValue :centavos="resumo.saldo.disponivelCents" /></template>
         <p class="mt-2 text-xs font-medium text-zinc-600">
-          Disponível (só pago) · Projetado
+          Disponível (só pago) · Projetado do mês
           <MoneyValue :centavos="resumo.saldo.projetadoCents" />
         </p>
         <!-- R1a — alerta de atrasados dentro do card de saldo -->

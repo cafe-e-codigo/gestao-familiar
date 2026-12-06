@@ -11,3 +11,4 @@ export * from "./categorias";
 export * from "./lancamentos";
 export * from "./relatorios";
 export * from "./cartoes";
+export * from "./assistente";

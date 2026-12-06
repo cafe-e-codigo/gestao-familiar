@@ -19,7 +19,7 @@ export class RelatoriosController {
     @AtorParam() ator: Ator,
     @ZodQuery(resumoQuerySchema) query: ResumoQuery,
   ): Promise<Resumo> {
-    return paraResumo(await this.casos.resumo(ator, query.m));
+    return paraResumo(await this.casos.resumo(ator, query.m, query.contaId));
   }
 
   @Get("graficos")
@@ -27,6 +27,6 @@ export class RelatoriosController {
     @AtorParam() ator: Ator,
     @ZodQuery(resumoQuerySchema) query: ResumoQuery,
   ): Promise<GraficosResumo> {
-    return this.casos.graficos(ator, query.m);
+    return this.casos.graficos(ator, query.m, query.contaId);
   }
 }

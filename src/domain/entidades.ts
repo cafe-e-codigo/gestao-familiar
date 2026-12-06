@@ -73,12 +73,19 @@ export class Conta {
     readonly nome: string,
     readonly tipo: TipoConta,
     readonly saldoInicial: Dinheiro,
+    readonly principal: boolean,
     readonly criadoEm: string,
     readonly atualizadoEm: string,
   ) {}
 
   static criar(
-    dados: { usuarioId: number; nome: string; tipo: TipoConta; saldoInicialCents: number },
+    dados: {
+      usuarioId: number;
+      nome: string;
+      tipo: TipoConta;
+      saldoInicialCents: number;
+      principal?: boolean;
+    },
     agoraIso: string,
   ): Conta {
     const conta = Conta.restaurar(
@@ -89,6 +96,7 @@ export class Conta {
       Dinheiro.de(dados.saldoInicialCents),
       agoraIso,
       agoraIso,
+      dados.principal ?? false,
     );
     return conta;
   }
@@ -101,16 +109,26 @@ export class Conta {
     saldoInicial: Dinheiro,
     criadoEm: string,
     atualizadoEm: string,
+    principal = false,
   ): Conta {
     if (nome.trim().length === 0) {
       throw new RegraDeNegocioError("nome da conta obrigatório");
     }
-    return new Conta(id, usuarioId, nome.trim(), tipo, saldoInicial, criadoEm, atualizadoEm);
+    return new Conta(
+      id,
+      usuarioId,
+      nome.trim(),
+      tipo,
+      saldoInicial,
+      principal,
+      criadoEm,
+      atualizadoEm,
+    );
   }
 
   /** PUT completo — devolve instância nova (entidades são imutáveis). */
   editar(
-    dados: { nome: string; tipo: TipoConta; saldoInicialCents: number },
+    dados: { nome: string; tipo: TipoConta; saldoInicialCents: number; principal?: boolean },
     agoraIso: string,
   ): Conta {
     return Conta.restaurar(
@@ -121,6 +139,7 @@ export class Conta {
       Dinheiro.de(dados.saldoInicialCents),
       this.criadoEm,
       agoraIso,
+      dados.principal ?? this.principal,
     );
   }
 }

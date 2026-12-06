@@ -7,6 +7,7 @@ import { Module } from "@nestjs/common";
 import { APP_FILTER, APP_GUARD } from "@nestjs/core";
 import { SessaoGuard } from "../adapters/auth/sessao.guard";
 import { FiltroDeExcecoes } from "../adapters/http/exception-filter";
+import { AssistenteModule } from "./assistente.module";
 import { AuthModule } from "./auth.module";
 import { CartoesModule } from "./cartoes.module";
 import { CategoriasModule } from "./categorias.module";
@@ -21,6 +22,7 @@ import { RelatoriosModule } from "./relatorios.module";
   imports: [
     CoreModule,
     AuthModule,
+    AssistenteModule,
     CartoesModule,
     CategoriasModule,
     ContasModule,

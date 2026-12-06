@@ -8,3 +8,4 @@ export * from "./ator";
 export * from "./portas";
 export * from "./comandos";
 export * from "./casos-de-uso";
+export * from "./assistente-casos";

@@ -11,7 +11,13 @@ export type CodigoConflito =
   | "lancamento-pago"
   | "registro-duplicado"
   | "ja-configurado"
-  | "mes-fechado";
+  | "mes-fechado"
+  | "proposta-expirada"
+  | "proposta-ja-processada"
+  | "cota-excedida"
+  | "ia-indisponivel"
+  | "ia-timeout"
+  | "origem-invalida";
 
 export abstract class ErroDeDominio extends Error {
   abstract readonly status: number;
@@ -86,5 +92,53 @@ export class AutenticacaoFalhouError extends ErroDeDominio {
 
   constructor(mensagem = "usuário ou senha inválidos") {
     super(mensagem);
+  }
+}
+
+/** 403 — acesso proibido (ex.: validação de origem ou permissão). */
+export class AcessoProibidoError extends ErroDeDominio {
+  readonly status = 403;
+
+  constructor(mensagem = "Acesso proibido", code?: CodigoConflito) {
+    super(mensagem, code);
+  }
+}
+
+/** 410 — recurso expirado (ex.: proposta HITL expirada). */
+export class RecursoExpiradoError extends ErroDeDominio {
+  readonly status = 410;
+
+  constructor(mensagem = "Recurso expirado", code: CodigoConflito = "proposta-expirada") {
+    super(mensagem, code);
+  }
+}
+
+/** 429 — limite ou cota excedida (ex.: cota mensal de IA). */
+export class LimiteExcedidoError extends ErroDeDominio {
+  readonly status = 429;
+
+  constructor(mensagem = "Limite excedido", code: CodigoConflito = "cota-excedida") {
+    super(mensagem, code);
+  }
+}
+
+/** 503 — serviço dependente indisponível (ex.: provedor de IA fora do ar). */
+export class ServicoIndisponivelError extends ErroDeDominio {
+  readonly status = 503;
+
+  constructor(
+    mensagem = "Serviço temporariamente indisponível",
+    code: CodigoConflito = "ia-indisponivel",
+  ) {
+    super(mensagem, code);
+  }
+}
+
+/** 504 — tempo esgotado em serviço dependente (ex.: timeout do provedor de IA). */
+export class TempoEsgotadoError extends ErroDeDominio {
+  readonly status = 504;
+
+  constructor(mensagem = "Tempo limite esgotado", code: CodigoConflito = "ia-timeout") {
+    super(mensagem, code);
   }
 }

@@ -66,6 +66,11 @@ export const PORTA_CARTOES = Symbol.for("@orcamento-familiar/CartaoRepositorio")
 export const PORTA_EXTRATOR_FATURA = Symbol.for("@orcamento-familiar/ExtratorFatura");
 export const PORTA_EXPORTADOR_EXTRATO = Symbol.for("@orcamento-familiar/ExportadorExtrato");
 export const PORTA_EXTRATOR_EXTRATO = Symbol.for("@orcamento-familiar/ExtratorExtrato");
+export const PORTA_EXECUTOR_TRANSACIONAL = Symbol.for("@orcamento-familiar/ExecutorTransacional");
+export const PORTA_RADAR = Symbol.for("@orcamento-familiar/RadarRepositorio");
+export const PORTA_ASSISTENTE = Symbol.for("@orcamento-familiar/AssistenteRepositorio");
+export const PORTA_PROVEDOR_LLM = Symbol.for("@orcamento-familiar/ProvedorLLM");
+export const PORTA_VALIDADOR_TOOL = Symbol.for("@orcamento-familiar/ValidadorTool");
 
 export interface Paginacao {
   page: number;
@@ -107,6 +112,7 @@ export interface FiltroLancamentos extends Paginacao {
   ordem: "data_asc" | "data_desc";
   /** Competência `YYYY-MM` (contrato aceita desde o P0; front envia a partir do P1). */
   competencia?: string;
+  contaId?: number;
   /** Quando false/omitido, itens de cartão são agrupados em 1 linha por fatura. */
   incluirItensCartao?: boolean;
 }
@@ -178,9 +184,9 @@ export interface LancamentoRepositorio {
   removerSerieProximos(ownerId: number, alvo: Lancamento): Promise<void>;
   listar(filtro: FiltroLancamentos): Promise<{ itens: LinhaLancamentoLista[]; total: number }>;
   /** Resumo: saldos sempre-agora + competência + atrasados globais (III §3.2). */
-  resumo(ownerId: number, competencia: string, hoje: string): Promise<ResumoDoMes>;
+  resumo(ownerId: number, competencia: string, hoje: string, contaId?: number): Promise<ResumoDoMes>;
   /** Agregações para os gráficos de decisão da Visão Geral. */
-  graficos(ownerId: number, competencia: string): Promise<GraficosDoMes>;
+  graficos(ownerId: number, competencia: string, contaId?: number): Promise<GraficosDoMes>;
 }
 
 export interface FiltroExtratoConta {
@@ -279,23 +285,57 @@ export interface ExtratorExtrato {
 
 export interface ResultadoImportacaoExtrato {
   importados: number;
+  conciliados: number;
   ignoradosDuplicados: number;
   totalEntradasCents: number;
   totalSaidasCents: number;
 }
 
+export interface CandidatoLancamentoConciliacao {
+  id: number;
+  tipo: "entrada" | "saida";
+  descricao: string;
+  valorCents: number;
+  data: string;
+  dataVencimento: string | null;
+  pagoEm: string | null;
+  chaveDedup: string | null;
+}
+
+export interface CandidatoFaturaConciliacao {
+  cartaoId: number;
+  cartaoNome: string;
+  competencia: string;
+  totalCents: number;
+  paga: boolean;
+  dataVencimento: string | null;
+  pagoEm: string | null;
+}
+
+export interface CandidatosConciliacaoExtrato {
+  lancamentos: CandidatoLancamentoConciliacao[];
+  faturas: CandidatoFaturaConciliacao[];
+}
+
 export interface ContaRepositorio {
   inserir(conta: Conta): Promise<number>;
-  buscar(ownerId: number, id: number): Promise<ContaComSaldos | null>;
+  buscar(ownerId: number, id: number, fimMesAtual?: string): Promise<ContaComSaldos | null>;
   atualizar(conta: Conta): Promise<void>;
   /** 0 linhas → `NaoEncontradoError`; FK em uso → `ConflitoDeEstadoError`. */
   remover(ownerId: number, id: number): Promise<void>;
   listar(
     ownerId: number,
     paginacao: Paginacao,
+    fimMesAtual?: string,
   ): Promise<{ itens: ContaComSaldos[]; total: number }>;
   extrato(filtro: FiltroExtratoConta): Promise<DadosExtratoContaBruto | null>;
   chavesDedupExistentes(ownerId: number, chaves: string[]): Promise<Set<string>>;
+  listarCandidatosConciliacao(
+    ownerId: number,
+    contaId: number,
+    dataInicio: string,
+    dataFim: string,
+  ): Promise<CandidatosConciliacaoExtrato>;
   confirmarImportacaoExtrato(dados: {
     ownerId: number;
     contaId: number;
@@ -311,6 +351,7 @@ export interface ContaRepositorio {
       descricao: string;
       valorCents: number;
       categoriaId: number;
+      conciliarComId?: number;
     }>;
   }): Promise<ResultadoImportacaoExtrato>;
 }
@@ -501,3 +542,216 @@ export interface CartaoRepositorio {
 }
 
 export type { BandeiraCartao };
+
+// ─── Assistente de IA & Radar Financeiro ─────────────────────────────────────
+
+export interface ExecutorTransacional {
+  executar<T>(fn: () => Promise<T>): Promise<T>;
+}
+
+export interface RadarItemLancamento {
+  id: number;
+  tipo: TipoLancamento;
+  descricao: string;
+  valorCents: number;
+  dataEfetiva: string;
+  contaId: number;
+  contaNome: string;
+  categoriaId: number;
+  categoriaNome: string;
+}
+
+export interface RadarFaturaFechada {
+  cartaoId: number;
+  cartaoNome: string;
+  competencia: string;
+  dataFechamento: string;
+  dataVencimento: string | null;
+  pendenteCents: number;
+  qtdItensPendentes: number;
+}
+
+export interface RadarImportacaoFaltante {
+  origemTipo: "conta" | "cartao";
+  origemId: number;
+  origemNome: string;
+  competencia: string;
+}
+
+export interface RadarFinanceiro {
+  referenciaData: string;
+  referenciaCompetencia: string;
+  atrasados: RadarItemLancamento[];
+  vencendoEm7Dias: RadarItemLancamento[];
+  faturasFechadasNaoPagas: RadarFaturaFechada[];
+  importacoesFaltantes: RadarImportacaoFaltante[];
+}
+
+export interface RadarRepositorio {
+  consultar(ownerId: number, hoje: string): Promise<RadarFinanceiro>;
+}
+
+export type AcaoPropostaHitl = "criar_lancamento" | "pagar_lancamento" | "pagar_fatura";
+
+export type StatusPropostaHitl =
+  | "pendente"
+  | "confirmada"
+  | "cancelada"
+  | "expirada"
+  | "falhou";
+
+export type PapelMensagemIa = "usuario" | "assistente";
+
+export type TipoEventoAuditoriaIa =
+  | "execucao"
+  | "recusa"
+  | "expiracao"
+  | "bloqueio_guardrail"
+  | "erro_execucao";
+
+export interface ConversaIa {
+  id: number;
+  usuarioId: number;
+  titulo: string | null;
+  criadoEm: string;
+  atualizadoEm: string;
+}
+
+export interface MensagemIa {
+  id: number;
+  conversaId: number;
+  usuarioId: number;
+  papel: PapelMensagemIa;
+  conteudo: string;
+  modelo: string | null;
+  tokensEntrada: number | null;
+  tokensSaida: number | null;
+  custoEstimadoCentavos: number;
+  latenciaMs: number | null;
+  criadoEm: string;
+}
+
+export interface PropostaHitl {
+  id: number;
+  conversaId: number | null;
+  usuarioId: number;
+  acao: AcaoPropostaHitl;
+  payloadSnapshot: Record<string, unknown>;
+  payloadHash: string;
+  resumoLegivel: string;
+  destaqueAtencao: boolean;
+  status: StatusPropostaHitl;
+  chaveIdempotencia: string;
+  expiraEm: string;
+  executadaEm: string | null;
+  criadoEm: string;
+}
+
+export interface RegistroAuditoriaIa {
+  usuarioId: number;
+  propostaId: number | null;
+  tipoEvento: TipoEventoAuditoriaIa;
+  acao: string | null;
+  resumoPayload: Record<string, unknown>;
+  resultado: string;
+  criadoEm: string;
+}
+
+export interface AssistenteRepositorio {
+  criarConversa(
+    ownerId: number,
+    titulo: string | null,
+    agoraIso: string,
+  ): Promise<ConversaIa>;
+  listarConversas(ownerId: number): Promise<ConversaIa[]>;
+  buscarConversa(ownerId: number, conversaId: number): Promise<ConversaIa | null>;
+  atualizarConversa(
+    ownerId: number,
+    conversaId: number,
+    dados: { titulo?: string | null; atualizadoEm: string },
+  ): Promise<void>;
+  removerConversa(ownerId: number, conversaId: number): Promise<boolean>;
+
+  inserirMensagem(dados: Omit<MensagemIa, "id">): Promise<MensagemIa>;
+  listarMensagens(
+    ownerId: number,
+    conversaId: number,
+    limite?: number,
+  ): Promise<MensagemIa[]>;
+  somarCustoMesCentavos(
+    ownerId: number,
+    inicioMesIso: string,
+    fimMesIso: string,
+  ): Promise<number>;
+
+  criarProposta(dados: Omit<PropostaHitl, "id">): Promise<PropostaHitl>;
+  buscarProposta(ownerId: number, propostaId: number): Promise<PropostaHitl | null>;
+  buscarPropostaPorIdempotencia(
+    ownerId: number,
+    chaveIdempotencia: string,
+  ): Promise<PropostaHitl | null>;
+  listarPropostasPorConversa(
+    ownerId: number,
+    conversaId: number,
+  ): Promise<PropostaHitl[]>;
+  transicionarPropostaPendente(
+    ownerId: number,
+    propostaId: number,
+    novoStatus: Exclude<StatusPropostaHitl, "pendente">,
+    executadaEm: string | null,
+  ): Promise<PropostaHitl | null>;
+
+  registrarAuditoria(dados: RegistroAuditoriaIa): Promise<void>;
+  expurgarAntigos(
+    corteIso: string,
+    tamanhoLote?: number,
+  ): Promise<{ mensagensRemovidas: number; propostasRemovidas: number }>;
+}
+
+export interface ChamadaToolLLM {
+  id: string;
+  nome: string;
+  argumentosJson: string;
+  extraContent?: Record<string, unknown>;
+}
+
+export interface MensagemLLM {
+  papel: "system" | "user" | "assistant" | "tool";
+  conteudo: string;
+  nomeTool?: string;
+  toolCallId?: string;
+  toolCalls?: ChamadaToolLLM[];
+}
+
+export interface DefinicaoToolLLM {
+  nome: string;
+  descricao: string;
+  parametrosJsonSchema: Record<string, unknown>;
+}
+
+export interface RespostaLLM {
+  conteudo: string;
+  chamadasTool: ChamadaToolLLM[];
+  modelo: string;
+  tokensEntrada: number;
+  tokensSaida: number;
+  custoEstimadoCentavos: number;
+  latenciaMs: number;
+}
+
+export interface ProvedorLLM {
+  gerarResposta(entrada: {
+    mensagens: MensagemLLM[];
+    tools: DefinicaoToolLLM[];
+    modelo?: string;
+    maxTokens?: number;
+  }): Promise<RespostaLLM>;
+}
+
+export type ResultadoValidacaoTool<T = Record<string, unknown>> =
+  | { valido: true; dados: T }
+  | { valido: false; erros: Array<{ campo: string; mensagem: string }> };
+
+export interface ValidadorTool {
+  validar(nomeTool: string, payload: unknown): ResultadoValidacaoTool;
+}

@@ -60,6 +60,9 @@ describe("runner de migração PostgreSQL", () => {
         "0003_fatura_metadados.sql",
         "0004_lancamento_vencimento.sql",
         "0005_lancamento_serie.sql",
+        "0006_radar_fontes_importacao.sql",
+        "0007_assistente_ia.sql",
+        "0008_conta_principal.sql",
       ]);
       expect(primeira.pendentes).toEqual([
         "0001_init.sql",
@@ -67,6 +70,9 @@ describe("runner de migração PostgreSQL", () => {
         "0003_fatura_metadados.sql",
         "0004_lancamento_vencimento.sql",
         "0005_lancamento_serie.sql",
+        "0006_radar_fontes_importacao.sql",
+        "0007_assistente_ia.sql",
+        "0008_conta_principal.sql",
       ]);
 
       const segunda = await executarMigracao(opcoes);
@@ -85,6 +91,9 @@ describe("runner de migração PostgreSQL", () => {
           { version: "0003", nome: "0003_fatura_metadados.sql" },
           { version: "0004", nome: "0004_lancamento_vencimento.sql" },
           { version: "0005", nome: "0005_lancamento_serie.sql" },
+          { version: "0006", nome: "0006_radar_fontes_importacao.sql" },
+          { version: "0007", nome: "0007_assistente_ia.sql" },
+          { version: "0008", nome: "0008_conta_principal.sql" },
         ]);
       } finally {
         await conn.fechar();

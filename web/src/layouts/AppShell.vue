@@ -3,8 +3,10 @@ import { computed, onMounted, onUnmounted, ref } from "vue";
 import { RouterLink, RouterView, useRoute, useRouter } from "vue-router";
 import { icones } from "@/app/icons";
 import { useDate } from "@/composables/useDate";
+import { useAssistenteStore } from "@/stores/assistente";
 import { useCalculadoraStore } from "@/stores/calculadora";
 import { useSessaoStore } from "@/stores/session";
+import AssistenteDrawer from "@/components/domain/AssistenteDrawer.vue";
 import CalculadoraFlutuante from "@/components/domain/CalculadoraFlutuante.vue";
 import ToastLive from "@/components/ui/ToastLive.vue";
 import UiButton from "@/components/ui/UiButton.vue";
@@ -23,18 +25,28 @@ const route = useRoute();
 const router = useRouter();
 const sessao = useSessaoStore();
 const calc = useCalculadoraStore();
+const assistente = useAssistenteStore();
 const { dataPorExtenso } = useDate();
 
-function atalhoCalculadora(e: KeyboardEvent) {
-  if (!e.altKey || e.ctrlKey || e.metaKey || e.key.toLowerCase() !== "c") return;
+function atalhosGlobais(e: KeyboardEvent) {
+  if (!e.altKey || e.ctrlKey || e.metaKey) return;
   const tag = (document.activeElement?.tagName ?? "").toUpperCase();
   if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-  e.preventDefault();
-  calc.alternar();
+  const tecla = e.key.toLowerCase();
+  if (tecla === "c") {
+    e.preventDefault();
+    calc.alternar();
+  } else if (tecla === "a") {
+    e.preventDefault();
+    assistente.alternar();
+  }
 }
 
-onMounted(() => window.addEventListener("keydown", atalhoCalculadora));
-onUnmounted(() => window.removeEventListener("keydown", atalhoCalculadora));
+onMounted(() => {
+  window.addEventListener("keydown", atalhosGlobais);
+  void assistente.carregarRadar();
+});
+onUnmounted(() => window.removeEventListener("keydown", atalhosGlobais));
 
 const itens = [
   { caminho: "/visao-geral", rotulo: "Visão geral", icone: icones.visaoGeral },
@@ -131,6 +143,25 @@ function entrarNovamente() {
         </div>
 
         <div class="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            class="relative inline-flex items-center gap-1.5 rounded-xl border-2 border-zinc-900 px-3 py-2 text-xs font-bold text-zinc-900 shadow-[2px_2px_0_0_#18181b] transition hover:bg-[#f2ede1]"
+            :class="assistente.aberta ? 'bg-[#fde68a]' : 'bg-white'"
+            aria-label="Abrir assistente (Alt+A)"
+            :aria-pressed="assistente.aberta"
+            title="Assistente (Alt+A)"
+            @click="assistente.alternar()"
+          >
+            <component :is="icones.assistente" class="h-4 w-4" aria-hidden="true" />
+            <span class="hidden md:inline">Assistente</span>
+            <span
+              v-if="assistente.totalPendenciasRadar > 0"
+              class="inline-flex min-w-[18px] items-center justify-center rounded-full border border-zinc-900 bg-amber-300 px-1 text-[10px] font-bold leading-4 text-zinc-950"
+            >
+              {{ assistente.totalPendenciasRadar }}
+            </span>
+          </button>
+
           <button
             type="button"
             class="inline-flex items-center gap-1.5 rounded-xl border-2 border-zinc-900 px-3 py-2 text-xs font-bold text-zinc-900 shadow-[2px_2px_0_0_#18181b] transition hover:bg-[#f2ede1]"
@@ -281,6 +312,7 @@ function entrarNovamente() {
       </div>
     </dialog>
 
+    <AssistenteDrawer />
     <CalculadoraFlutuante />
     <ToastLive />
   </div>

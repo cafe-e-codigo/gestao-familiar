@@ -9,7 +9,11 @@ import { useInvalidacaoStore } from "@/stores/invalidacao";
  * Os agregados vêm TODOS do servidor (`GET /relatorios/resumo?m=`): o cliente
  * nunca soma itens (R1/§2.1) e só deriva razões de counts prontos (§5.2).
  */
-export function useResumo(m: Ref<string>) {
+export function useResumo(
+  m: Ref<string>,
+  contaId?: Ref<number | undefined>,
+  habilitado?: Ref<boolean>,
+) {
   const invalidacao = useInvalidacaoStore();
   const dados = ref<Resumo | null>(null);
   const carregando = ref(false);
@@ -17,11 +21,12 @@ export function useResumo(m: Ref<string>) {
   let sequencia = 0;
 
   async function carregar() {
+    if (habilitado && !habilitado.value) return;
     const minhaVez = ++sequencia;
     carregando.value = true;
     erro.value = null;
     try {
-      const resposta = await relatorios.resumo(m.value);
+      const resposta = await relatorios.resumo(m.value, contaId?.value);
       if (minhaVez !== sequencia) return; // resposta obsoleta — descarta
       dados.value = resposta;
     } catch (falha) {
@@ -33,7 +38,11 @@ export function useResumo(m: Ref<string>) {
     }
   }
 
-  watch(m, () => void carregar(), { immediate: true });
+  watch(
+    [m, () => contaId?.value, () => habilitado?.value ?? true],
+    () => void carregar(),
+    { immediate: true },
+  );
   // INV-UI-1: mutação → re-fetch do servidor (nunca replay manual)
   watch(() => invalidacao.token, () => void carregar());
 

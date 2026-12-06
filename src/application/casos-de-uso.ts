@@ -131,6 +131,8 @@ export interface PreviaImportacaoExtratoResultado {
   fonte: "ofx" | "csv" | "xlsx";
   totalLidos: number;
   totalDuplicados: number;
+  totalConciliaveis: number;
+  totalFaturasCartao: number;
   saldoExtratoCents: number | null;
   itens: Array<{
     chaveDedup: string;
@@ -140,6 +142,21 @@ export interface PreviaImportacaoExtratoResultado {
     valorCents: number;
     categoriaSugeridaId: number;
     duplicado: boolean;
+    classificacao: "novo" | "duplicado" | "possivel_duplicata_manual" | "pagamento_fatura";
+    matchExistente: {
+      id: number;
+      descricao: string;
+      data: string;
+      valorCents: number;
+      status: "pago" | "pendente";
+    } | null;
+    matchFatura: {
+      cartaoId: number;
+      cartaoNome: string;
+      competencia: string;
+      valorCents: number;
+      paga: boolean;
+    } | null;
   }>;
 }
 
@@ -152,8 +169,12 @@ export class ContasCasos {
     private readonly categorias?: CategoriaRepositorio,
   ) {}
 
+  private fimMesAtual(): string {
+    return Competencia.de(this.relogio.hoje().slice(0, 7)).fim().toString();
+  }
+
   async listar(ator: Ator, paginacao: Paginacao): Promise<{ itens: ContaComSaldos[]; total: number }> {
-    return this.contas.listar(ator.usuarioId, paginacao);
+    return this.contas.listar(ator.usuarioId, paginacao, this.fimMesAtual());
   }
 
   async criar(ator: Ator, cmd: CriarContaCmd): Promise<ContaComSaldos> {
@@ -163,24 +184,30 @@ export class ContasCasos {
         nome: cmd.nome,
         tipo: cmd.tipo,
         saldoInicialCents: cmd.saldoInicialCents,
+        principal: cmd.principal,
       },
       this.relogio.agora(),
     );
     const id = await this.contas.inserir(conta);
-    const criada = await this.contas.buscar(ator.usuarioId, id);
+    const criada = await this.contas.buscar(ator.usuarioId, id, this.fimMesAtual());
     if (criada === null) throw new NaoEncontradoError("Conta");
     return criada;
   }
 
   async atualizar(ator: Ator, cmd: AtualizarContaCmd): Promise<ContaComSaldos> {
-    const atual = await this.contas.buscar(ator.usuarioId, cmd.id);
+    const atual = await this.contas.buscar(ator.usuarioId, cmd.id, this.fimMesAtual());
     if (atual === null) throw new NaoEncontradoError("Conta");
     const editada = atual.conta.editar(
-      { nome: cmd.nome, tipo: cmd.tipo, saldoInicialCents: cmd.saldoInicialCents },
+      {
+        nome: cmd.nome,
+        tipo: cmd.tipo,
+        saldoInicialCents: cmd.saldoInicialCents,
+        principal: cmd.principal,
+      },
       this.relogio.agora(),
     );
     await this.contas.atualizar(editada);
-    const depois = await this.contas.buscar(ator.usuarioId, cmd.id);
+    const depois = await this.contas.buscar(ator.usuarioId, cmd.id, this.fimMesAtual());
     if (depois === null) throw new NaoEncontradoError("Conta");
     return depois;
   }
@@ -283,24 +310,130 @@ export class ContasCasos {
       arquivoNome: arquivo.nome,
       buffer: arquivo.buffer,
     });
-    const existentes = await this.contas.chavesDedupExistentes(
-      ator.usuarioId,
-      extraido.itens.map((i) => i.chaveDedup),
-    );
-    const cats = (await this.categorias.listar(ator.usuarioId, { page: 1, pageSize: 100 })).itens;
+    const datas = extraido.itens.map((i) => i.data).sort();
+    const minData = datas[0]!;
+    const maxData = datas[datas.length - 1]!;
+
+    const [existentes, candidatos, catsResp] = await Promise.all([
+      this.contas.chavesDedupExistentes(
+        ator.usuarioId,
+        extraido.itens.map((i) => i.chaveDedup),
+      ),
+      this.contas.listarCandidatosConciliacao(ator.usuarioId, contaId, minData, maxData),
+      this.categorias.listar(ator.usuarioId, { page: 1, pageSize: 100 }),
+    ]);
+
+    const cats = catsResp.itens;
     const catEntrada =
       cats.find((c) => c.nome.toLowerCase() === "renda")?.id ?? cats[0]?.id ?? 1;
     const catSaida =
       cats.find((c) => c.nome.toLowerCase() === "outros")?.id ?? cats[0]?.id ?? 1;
 
+    const diffDias = (a: string, b: string): number =>
+      Math.round(Math.abs(Date.parse(`${a}T12:00:00Z`) - Date.parse(`${b}T12:00:00Z`)) / 86_400_000);
+    const norm = (s: string): string =>
+      s
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toUpperCase();
+
+    const lancamentosUsados = new Set<number>();
+    const faturasUsadas = new Set<string>();
+
     let totalDuplicados = 0;
+    let totalConciliaveis = 0;
+    let totalFaturasCartao = 0;
+
     const itens = extraido.itens.map((i) => {
+      const categoriaSugeridaId = i.tipo === "entrada" ? catEntrada : catSaida;
       const duplicado = existentes.has(i.chaveDedup);
-      if (duplicado) totalDuplicados += 1;
+      if (duplicado) {
+        totalDuplicados += 1;
+        return {
+          ...i,
+          categoriaSugeridaId,
+          duplicado: true,
+          classificacao: "duplicado" as const,
+          matchExistente: null,
+          matchFatura: null,
+        };
+      }
+
+      if (i.tipo === "saida") {
+        const descNorm = norm(i.descricao);
+        const faturaMatch = candidatos.faturas.find((f) => {
+          const chaveFat = `${f.cartaoId}:${f.competencia}`;
+          if (faturasUsadas.has(chaveFat)) return false;
+          const dataRef = f.pagoEm ? f.pagoEm.slice(0, 10) : f.dataVencimento;
+          const pertoDaData = dataRef !== null && diffDias(i.data, dataRef) <= 7;
+          if (!pertoDaData) return false;
+          if (f.totalCents === i.valorCents) return true;
+          const pareceFatura =
+            descNorm.includes("FATURA") ||
+            norm(f.cartaoNome)
+              .split(/\s+/)
+              .some((parte) => parte.length >= 4 && descNorm.includes(parte));
+          const diferencaRelativa = Math.abs(f.totalCents - i.valorCents) / Math.max(1, f.totalCents);
+          return pareceFatura && diferencaRelativa <= 0.05;
+        });
+
+        if (faturaMatch) {
+          faturasUsadas.add(`${faturaMatch.cartaoId}:${faturaMatch.competencia}`);
+          totalFaturasCartao += 1;
+          return {
+            ...i,
+            categoriaSugeridaId,
+            duplicado: false,
+            classificacao: "pagamento_fatura" as const,
+            matchExistente: null,
+            matchFatura: {
+              cartaoId: faturaMatch.cartaoId,
+              cartaoNome: faturaMatch.cartaoNome,
+              competencia: faturaMatch.competencia,
+              valorCents: faturaMatch.totalCents,
+              paga: faturaMatch.paga,
+            },
+          };
+        }
+      }
+
+      const candidatosManuais = candidatos.lancamentos
+        .filter((l) => {
+          if (lancamentosUsados.has(l.id)) return false;
+          if (l.tipo !== i.tipo || l.valorCents !== i.valorCents) return false;
+          const distData = diffDias(i.data, l.data);
+          const distPago = l.pagoEm ? diffDias(i.data, l.pagoEm.slice(0, 10)) : distData;
+          return Math.min(distData, distPago) <= 5;
+        })
+        .sort((a, b) => diffDias(i.data, a.data) - diffDias(i.data, b.data));
+
+      const matchManual = candidatosManuais[0];
+      if (matchManual) {
+        lancamentosUsados.add(matchManual.id);
+        totalConciliaveis += 1;
+        return {
+          ...i,
+          categoriaSugeridaId,
+          duplicado: false,
+          classificacao: "possivel_duplicata_manual" as const,
+          matchExistente: {
+            id: matchManual.id,
+            descricao: matchManual.descricao,
+            data: matchManual.data,
+            valorCents: matchManual.valorCents,
+            status: matchManual.pagoEm !== null ? ("pago" as const) : ("pendente" as const),
+          },
+          matchFatura: null,
+        };
+      }
+
       return {
         ...i,
-        categoriaSugeridaId: i.tipo === "entrada" ? catEntrada : catSaida,
-        duplicado,
+        categoriaSugeridaId,
+        duplicado: false,
+        classificacao: "novo" as const,
+        matchExistente: null,
+        matchFatura: null,
       };
     });
 
@@ -310,6 +443,8 @@ export class ContasCasos {
       fonte: extraido.fonte,
       totalLidos: itens.length,
       totalDuplicados,
+      totalConciliaveis,
+      totalFaturasCartao,
       saldoExtratoCents: extraido.saldoExtratoCents,
       itens,
     };
@@ -390,6 +525,7 @@ export class LancamentosCasos {
       status: cmd.status,
       tipo: cmd.tipo,
       competencia: cmd.m,
+      contaId: cmd.contaId,
       incluirItensCartao: cmd.incluirItensCartao ?? false,
     });
   }
@@ -530,16 +666,16 @@ export class RelatoriosCasos {
     private readonly relogio: Clock,
   ) {}
 
-  async resumo(ator: Ator, m?: string): Promise<ResumoDoMes> {
+  async resumo(ator: Ator, m?: string, contaId?: number): Promise<ResumoDoMes> {
     const hoje = this.relogio.hoje();
     const competencia = m === undefined ? Data.de(hoje).competencia() : Competencia.de(m);
-    return this.lancamentos.resumo(ator.usuarioId, competencia.toString(), hoje);
+    return this.lancamentos.resumo(ator.usuarioId, competencia.toString(), hoje, contaId);
   }
 
-  async graficos(ator: Ator, m?: string): Promise<GraficosDoMes> {
+  async graficos(ator: Ator, m?: string, contaId?: number): Promise<GraficosDoMes> {
     const hoje = this.relogio.hoje();
     const competencia = m === undefined ? Data.de(hoje).competencia() : Competencia.de(m);
-    return this.lancamentos.graficos(ator.usuarioId, competencia.toString());
+    return this.lancamentos.graficos(ator.usuarioId, competencia.toString(), contaId);
   }
 }
 

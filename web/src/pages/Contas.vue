@@ -22,6 +22,7 @@ import UiMoneyInput from "@/components/ui/UiMoneyInput.vue";
 import UiRadioGroup from "@/components/ui/UiRadioGroup.vue";
 import UiSelect from "@/components/ui/UiSelect.vue";
 import UiSkeleton from "@/components/ui/UiSkeleton.vue";
+import UiSwitch from "@/components/ui/UiSwitch.vue";
 
 /**
  * SPEC-UI §4.2-6 — /contas (imune a `?m=`, SPEC-TECH §5.5):
@@ -58,6 +59,7 @@ const modo = ref<"novo" | "editar" | null>(null);
 const contaEditando = ref<ItemConta | null>(null);
 const nome = ref("");
 const tipo = ref<TipoConta>("corrente");
+const principal = ref(false);
 const modoSaldo = ref<ModoSaldo>("inicial");
 const saldoInicialCents = ref<number | null>(null);
 const saldoAtualDesejadoCents = ref<number | null>(null);
@@ -116,6 +118,7 @@ function abrirNovo() {
   contaEditando.value = null;
   nome.value = "";
   tipo.value = "corrente";
+  principal.value = false;
   modoSaldo.value = "inicial";
   saldoInicialCents.value = null;
   saldoAtualDesejadoCents.value = null;
@@ -129,6 +132,7 @@ function abrirEdicao(conta: ItemConta) {
   contaEditando.value = conta;
   nome.value = conta.nome;
   tipo.value = conta.tipo;
+  principal.value = conta.principal;
   modoSaldo.value = "inicial";
   saldoInicialCents.value = conta.saldoInicialCents;
   saldoAtualDesejadoCents.value = conta.saldoDisponivelCents;
@@ -181,6 +185,7 @@ async function salvar() {
     nome: nome.value.trim(),
     tipo: tipo.value,
     saldoInicialCents: saldoFinalCents,
+    principal: principal.value,
   };
 
   salvando.value = true;
@@ -356,6 +361,14 @@ const mensagemFalhaExclusao = computed(() => {
             @update:model-value="(v) => (tipo = v as TipoConta)"
           />
         </UiField>
+
+        <div class="rounded-xl border-2 border-zinc-900 bg-[#faf7f0] px-3.5 py-2.5">
+          <UiSwitch
+            id="conta-principal"
+            v-model="principal"
+            label="Conta principal (padrão na Visão Geral)"
+          />
+        </div>
 
         <UiField
           v-if="modo === 'novo'"

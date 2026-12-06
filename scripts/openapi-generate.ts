@@ -17,16 +17,22 @@ import {
   atualizarContaSchema,
   atualizarLancamentoSchema,
   authStatusSchema,
+  cancelarPropostaRespostaSchema,
   cartaoCompetenciaParamSchema,
   cartaoSchema,
   categoriaSchema,
   codigoProblemaSchema,
   confirmarImportacaoSchema,
+  confirmarPropostaRespostaSchema,
   contaSchema,
+  conversaDetalheSchema,
   criarCartaoSchema,
   criarCategoriaSchema,
   criarContaSchema,
+  criarConversaBodySchema,
+  criarConversaRespostaSchema,
   criarLancamentoSchema,
+  enviarMensagemSchema,
   faturaQuerySchema,
   faturaResumoSchema,
   idParamSchema,
@@ -37,6 +43,7 @@ import {
   listaCategoriasSchema,
   listaContasQuerySchema,
   listaContasSchema,
+  listaConversasSchema,
   listaLancamentosQuerySchema,
   listaLancamentosSchema,
   loginSchema,
@@ -44,10 +51,13 @@ import {
   previaImportacaoRespostaSchema,
   primeiroAcessoSchema,
   problemSchema,
+  propostaHitlSchema,
+  radarRespostaSchema,
   resultadoImportacaoSchema,
   resumoQuerySchema,
   resumoSchema,
   sessaoSchema,
+  turnoAssistenteRespostaSchema,
 } from "../contracts/src";
 
 const raiz = resolve(import.meta.dirname, "..");
@@ -121,6 +131,7 @@ const doc = {
     { name: "lancamentos" },
     { name: "cartoes" },
     { name: "relatorios" },
+    { name: "assistente" },
   ],
   paths: {
     "/healthz/live": {
@@ -581,6 +592,109 @@ const doc = {
         },
       },
     },
+    "/assistente/radar": {
+      get: {
+        tags: ["assistente"],
+        summary: "Radar financeiro (atrasados, vencendo em 7 dias, faturas fechadas, importações faltantes)",
+        responses: {
+          "200": ok(radarRespostaSchema),
+          "401": problema("Problem401"),
+        },
+      },
+    },
+    "/assistente/conversas": {
+      get: {
+        tags: ["assistente"],
+        summary: "Lista conversas do assistente de IA do usuário",
+        responses: {
+          "200": ok(listaConversasSchema),
+          "401": problema("Problem401"),
+        },
+      },
+      post: {
+        tags: ["assistente"],
+        summary: "Cria nova conversa com o assistente de IA",
+        requestBody: json(criarConversaBodySchema),
+        responses: {
+          "201": criado(criarConversaRespostaSchema),
+          "400": problema("Problem400"),
+          "401": problema("Problem401"),
+          "403": problema("Problem403"),
+        },
+      },
+    },
+    "/assistente/conversas/{id}": {
+      get: {
+        tags: ["assistente"],
+        summary: "Detalhes da conversa com mensagens e propostas HITL",
+        parameters: [paramId],
+        responses: {
+          "200": ok(conversaDetalheSchema),
+          "401": problema("Problem401"),
+          "404": problema("Problem404"),
+        },
+      },
+      delete: {
+        tags: ["assistente"],
+        summary: "Remove conversa do assistente de IA",
+        parameters: [paramId],
+        responses: {
+          "204": semCorpo("conversa removida"),
+          "401": problema("Problem401"),
+          "403": problema("Problem403"),
+          "404": problema("Problem404"),
+        },
+      },
+    },
+    "/assistente/conversas/{id}/mensagens": {
+      post: {
+        tags: ["assistente"],
+        summary: "Envia mensagem ao assistente de IA e executa turno com tools",
+        parameters: [paramId],
+        requestBody: json(enviarMensagemSchema),
+        responses: {
+          "200": ok(turnoAssistenteRespostaSchema),
+          "400": problema("Problem400"),
+          "401": problema("Problem401"),
+          "403": problema("Problem403"),
+          "404": problema("Problem404"),
+          "429": problema("Problem429"),
+          "503": problema("Problem503"),
+          "504": problema("Problem504"),
+        },
+      },
+    },
+    "/assistente/propostas/{id}/confirmar": {
+      post: {
+        tags: ["assistente"],
+        summary: "Confirma e executa uma proposta HITL pendente",
+        parameters: [paramId],
+        responses: {
+          "200": ok(confirmarPropostaRespostaSchema),
+          "401": problema("Problem401"),
+          "403": problema("Problem403"),
+          "404": problema("Problem404"),
+          "409": problema("Problem409"),
+          "410": problema("Problem410"),
+          "422": problema("Problem400"),
+        },
+      },
+    },
+    "/assistente/propostas/{id}/cancelar": {
+      post: {
+        tags: ["assistente"],
+        summary: "Cancela uma proposta HITL pendente",
+        parameters: [paramId],
+        responses: {
+          "200": ok(cancelarPropostaRespostaSchema),
+          "401": problema("Problem401"),
+          "403": problema("Problem403"),
+          "404": problema("Problem404"),
+          "409": problema("Problem409"),
+          "410": problema("Problem410"),
+        },
+      },
+    },
     "/api.yaml": {
       get: {
         tags: ["infra"],
@@ -645,6 +759,16 @@ const doc = {
       PreviaImportacaoResposta: saida(previaImportacaoRespostaSchema),
       ConfirmarImportacao: entrada(confirmarImportacaoSchema),
       ResultadoImportacao: saida(resultadoImportacaoSchema),
+      RadarResposta: saida(radarRespostaSchema),
+      CriarConversa: entrada(criarConversaBodySchema),
+      ConversaResumo: saida(criarConversaRespostaSchema),
+      ListaConversas: saida(listaConversasSchema),
+      ConversaDetalhe: saida(conversaDetalheSchema),
+      EnviarMensagem: entrada(enviarMensagemSchema),
+      TurnoAssistenteResposta: saida(turnoAssistenteRespostaSchema),
+      PropostaHitl: saida(propostaHitlSchema),
+      ConfirmarPropostaResposta: saida(confirmarPropostaRespostaSchema),
+      CancelarPropostaResposta: saida(cancelarPropostaRespostaSchema),
       Problem: saida(problemSchema),
       CodigoProblema: saida(codigoProblemaSchema),
     },
@@ -658,12 +782,32 @@ const doc = {
           "Sem sessão ou credenciais inválidas — genérico, sem enumerar usuário",
         content: { "application/problem+json": { schema: saida(problemSchema) } },
       },
+      Problem403: {
+        description: "Acesso proibido (ex.: validação de origem)",
+        content: { "application/problem+json": { schema: saida(problemSchema) } },
+      },
       Problem404: {
         description: "Recurso inexistente",
         content: { "application/problem+json": { schema: saida(problemSchema) } },
       },
       Problem409: {
         description: "Conflito de précondição (code opcional, enum fechado)",
+        content: { "application/problem+json": { schema: saida(problemSchema) } },
+      },
+      Problem410: {
+        description: "Recurso expirado (ex.: proposta HITL expirada)",
+        content: { "application/problem+json": { schema: saida(problemSchema) } },
+      },
+      Problem429: {
+        description: "Limite ou cota excedida",
+        content: { "application/problem+json": { schema: saida(problemSchema) } },
+      },
+      Problem503: {
+        description: "Serviço dependente indisponível",
+        content: { "application/problem+json": { schema: saida(problemSchema) } },
+      },
+      Problem504: {
+        description: "Tempo limite esgotado em serviço dependente",
         content: { "application/problem+json": { schema: saida(problemSchema) } },
       },
       Problem409JaConfigurado: {

@@ -11,6 +11,12 @@ export const codigoProblemaSchema = z.enum([
   "registro-duplicado",
   "ja-configurado",
   "mes-fechado",
+  "proposta-expirada",
+  "proposta-ja-processada",
+  "cota-excedida",
+  "ia-indisponivel",
+  "ia-timeout",
+  "origem-invalida",
 ]);
 
 export type CodigoProblema = z.infer<typeof codigoProblemaSchema>;

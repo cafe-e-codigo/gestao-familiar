@@ -36,6 +36,7 @@ export const paraConta = (conta: ContaComSaldos): ContaDto => ({
   saldoInicialCents: conta.conta.saldoInicial.centavos,
   saldoDisponivelCents: conta.saldoDisponivelCents,
   saldoProjetadoCents: conta.saldoProjetadoCents,
+  principal: conta.conta.principal,
 });
 
 export const paraExtratoConta = (extrato: ExtratoContaResultado): ExtratoContaDto => ({

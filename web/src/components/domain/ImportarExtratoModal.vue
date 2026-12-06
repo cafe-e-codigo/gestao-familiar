@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import type {
+  ClassificacaoPreviaExtrato,
+  MatchFaturaExtrato,
+  MatchLancamentoExtrato,
   PreviaImportacaoExtrato,
   ResultadoImportacaoExtrato,
 } from "@orcamento-familiar/contracts";
@@ -29,6 +32,8 @@ const { formatarBR } = useDate();
 const invalidacao = useInvalidacaoStore();
 const toast = useToastStore();
 
+type AcaoLinhaExtrato = "importar" | "conciliar" | "ignorar";
+
 interface LinhaEditavel {
   chaveDedup: string;
   data: string;
@@ -37,7 +42,10 @@ interface LinhaEditavel {
   valorCents: number;
   categoriaId: number;
   duplicado: boolean;
-  incluir: boolean;
+  classificacao: ClassificacaoPreviaExtrato;
+  matchExistente: MatchLancamentoExtrato | null;
+  matchFatura: MatchFaturaExtrato | null;
+  acao: AcaoLinhaExtrato;
 }
 
 const passo = ref<1 | 2 | 3>(1);
@@ -72,13 +80,27 @@ const opcoesCategorias = computed(() =>
   props.categorias.map((c) => ({ valor: c.id, rotulo: c.nome })),
 );
 
-const selecionadas = computed(() => linhas.value.filter((l) => l.incluir));
+const selecionadas = computed(() => linhas.value.filter((l) => l.acao !== "ignorar"));
+const linhasParaImportar = computed(() => linhas.value.filter((l) => l.acao === "importar"));
+const linhasParaConciliar = computed(() => linhas.value.filter((l) => l.acao === "conciliar"));
+
 const totalEntradasSelecionadas = computed(() =>
-  selecionadas.value.filter((l) => l.tipo === "entrada").reduce((s, l) => s + l.valorCents, 0),
+  linhasParaImportar.value.filter((l) => l.tipo === "entrada").reduce((s, l) => s + l.valorCents, 0),
 );
 const totalSaidasSelecionadas = computed(() =>
-  selecionadas.value.filter((l) => l.tipo === "saida").reduce((s, l) => s + l.valorCents, 0),
+  linhasParaImportar.value.filter((l) => l.tipo === "saida").reduce((s, l) => s + l.valorCents, 0),
 );
+
+const deltaConciliacaoPendentes = computed(() => {
+  if (!jaPago.value) return 0;
+  let delta = 0;
+  for (const l of linhasParaConciliar.value) {
+    if (l.matchExistente?.status === "pendente") {
+      delta += l.tipo === "entrada" ? l.valorCents : -l.valorCents;
+    }
+  }
+  return delta;
+});
 
 const saldoAtualBase = computed(() => {
   if (!props.conta) return 0;
@@ -86,7 +108,11 @@ const saldoAtualBase = computed(() => {
 });
 
 const saldoAposImportacao = computed(
-  () => saldoAtualBase.value + totalEntradasSelecionadas.value - totalSaidasSelecionadas.value,
+  () =>
+    saldoAtualBase.value +
+    totalEntradasSelecionadas.value -
+    totalSaidasSelecionadas.value +
+    deltaConciliacaoPendentes.value,
 );
 
 const diferencaSaldoExtrato = computed(() => {
@@ -108,16 +134,27 @@ async function gerarPrevia() {
   try {
     const resp = await apiContas.previaImportacaoExtrato(props.conta.id, arquivo.value);
     previa.value = resp;
-    linhas.value = resp.itens.map((item) => ({
-      chaveDedup: item.chaveDedup,
-      data: item.data,
-      tipo: item.tipo,
-      descricao: item.descricao,
-      valorCents: item.valorCents,
-      categoriaId: item.categoriaSugeridaId,
-      duplicado: item.duplicado,
-      incluir: !item.duplicado,
-    }));
+    linhas.value = resp.itens.map((item) => {
+      const acaoInicial: AcaoLinhaExtrato =
+        item.classificacao === "novo"
+          ? "importar"
+          : item.classificacao === "possivel_duplicata_manual"
+            ? "conciliar"
+            : "ignorar";
+      return {
+        chaveDedup: item.chaveDedup,
+        data: item.data,
+        tipo: item.tipo,
+        descricao: item.descricao,
+        valorCents: item.valorCents,
+        categoriaId: item.categoriaSugeridaId,
+        duplicado: item.duplicado,
+        classificacao: item.classificacao,
+        matchExistente: item.matchExistente ?? null,
+        matchFatura: item.matchFatura ?? null,
+        acao: acaoInicial,
+      };
+    });
     passo.value = 2;
   } catch (e) {
     erro.value = e instanceof ErroApi ? (e.detail ?? "Não foi possível ler o extrato.") : "Falha ao processar o arquivo.";
@@ -144,12 +181,14 @@ async function confirmar() {
         descricao: l.descricao,
         valorCents: l.valorCents,
         categoriaId: l.categoriaId,
+        ...(l.acao === "conciliar" && l.matchExistente ? { conciliarComId: l.matchExistente.id } : {}),
       })),
     });
     resultado.value = resp;
     passo.value = 3;
     invalidacao.invalidar();
-    toast.mostrar(`${resp.importados} lançamento(s) importado(s).`, "sucesso");
+    const msgConc = resp.conciliados ? ` e ${resp.conciliados} conciliado(s)` : "";
+    toast.mostrar(`${resp.importados} importado(s)${msgConc}.`, "sucesso");
   } catch (e) {
     erro.value = e instanceof ErroApi ? (e.detail ?? "Não foi possível confirmar a importação.") : "Erro ao importar.";
   } finally {
@@ -159,8 +198,28 @@ async function confirmar() {
 
 function alternarTodos(marcar: boolean) {
   for (const l of linhas.value) {
-    if (!l.duplicado) l.incluir = marcar;
+    if (l.duplicado) continue;
+    if (!marcar) {
+      l.acao = "ignorar";
+    } else if (l.classificacao === "novo") {
+      l.acao = "importar";
+    } else if (l.classificacao === "possivel_duplicata_manual") {
+      l.acao = "conciliar";
+    }
   }
+}
+
+function opcoesAcaoLinha(linha: LinhaEditavel) {
+  const opcoes: Array<{ valor: AcaoLinhaExtrato; rotulo: string }> = [
+    { valor: "ignorar", rotulo: "Ignorar" },
+  ];
+  if (linha.matchExistente) {
+    opcoes.unshift({ valor: "conciliar", rotulo: "Conciliar" });
+  }
+  if (!linha.duplicado) {
+    opcoes.push({ valor: "importar", rotulo: "Importar novo" });
+  }
+  return opcoes;
 }
 </script>
 
@@ -205,9 +264,15 @@ function alternarTodos(marcar: boolean) {
       <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 border-zinc-900 bg-[#faf7f0] px-3.5 py-2.5 text-xs">
         <div class="flex flex-wrap items-center gap-3 font-bold">
           <span>Lidos: {{ previa.totalLidos }}</span>
+          <span v-if="(previa.totalConciliaveis ?? 0) > 0" class="text-sky-800">
+            Conciliáveis: {{ previa.totalConciliaveis }}
+          </span>
+          <span v-if="(previa.totalFaturasCartao ?? 0) > 0" class="text-purple-800">
+            Faturas: {{ previa.totalFaturasCartao }}
+          </span>
           <span class="text-amber-800">Duplicados: {{ previa.totalDuplicados }}</span>
-          <span class="text-emerald-800">Entradas: <MoneyValue :centavos="totalEntradasSelecionadas" tipo="entrada" /></span>
-          <span class="text-rose-800">Saídas: <MoneyValue :centavos="totalSaidasSelecionadas" tipo="saida" /></span>
+          <span class="text-emerald-800">Novas entradas: <MoneyValue :centavos="totalEntradasSelecionadas" tipo="entrada" /></span>
+          <span class="text-rose-800">Novas saídas: <MoneyValue :centavos="totalSaidasSelecionadas" tipo="saida" /></span>
         </div>
         <div class="flex gap-2">
           <button type="button" class="text-[11px] font-bold underline" @click="alternarTodos(true)">
@@ -251,10 +316,21 @@ function alternarTodos(marcar: boolean) {
           v-for="linha in linhas"
           :key="linha.chaveDedup"
           class="flex flex-col gap-2 rounded-xl border-2 p-3 sm:flex-row sm:items-center sm:justify-between"
-          :class="linha.duplicado ? 'border-amber-300 bg-amber-50/60 opacity-75' : 'border-zinc-900 bg-white'"
+          :class="
+            linha.acao === 'ignorar'
+              ? 'border-zinc-300 bg-zinc-50/70 opacity-75'
+              : linha.acao === 'conciliar'
+                ? 'border-sky-700 bg-sky-50/50'
+                : 'border-zinc-900 bg-white'
+          "
         >
           <div class="flex min-w-0 items-start gap-2.5">
-            <UiCheckbox v-model="linha.incluir" :aria-label="`Incluir ${linha.descricao}`" />
+            <UiCheckbox
+              :model-value="linha.acao !== 'ignorar'"
+              :disabled="linha.duplicado"
+              :aria-label="`Incluir ${linha.descricao}`"
+              @update:model-value="(v) => (linha.acao = v ? (linha.matchExistente ? 'conciliar' : 'importar') : 'ignorar')"
+            />
             <div class="min-w-0">
               <div class="flex flex-wrap items-center gap-1.5">
                 <span
@@ -267,18 +343,38 @@ function alternarTodos(marcar: boolean) {
                   {{ formatarBR(linha.data) }}
                 </span>
                 <span
-                  v-if="linha.duplicado"
+                  v-if="linha.classificacao === 'duplicado'"
                   class="rounded bg-amber-200 px-1.5 py-0.5 text-[10px] font-bold text-amber-950"
                 >
-                  Já existe
+                  Já importado
+                </span>
+                <span
+                  v-else-if="linha.classificacao === 'pagamento_fatura' && linha.matchFatura"
+                  class="rounded bg-purple-200 px-1.5 py-0.5 text-[10px] font-bold text-purple-950"
+                >
+                  Fatura {{ linha.matchFatura.cartaoNome }} ({{ linha.matchFatura.competencia }})
+                </span>
+                <span
+                  v-else-if="linha.classificacao === 'possivel_duplicata_manual' && linha.matchExistente"
+                  class="rounded bg-sky-200 px-1.5 py-0.5 text-[10px] font-bold text-sky-950"
+                >
+                  Manual: {{ linha.matchExistente.descricao }} ({{ formatarBR(linha.matchExistente.data) }})
                 </span>
               </div>
               <p class="mt-0.5 truncate text-xs font-bold text-zinc-950">{{ linha.descricao }}</p>
             </div>
           </div>
 
-          <div class="flex shrink-0 items-center justify-between gap-3 sm:justify-end">
-            <div class="w-36">
+          <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 sm:justify-end">
+            <div v-if="!linha.duplicado" class="w-32">
+              <UiSelect
+                :model-value="linha.acao"
+                :opcoes="opcoesAcaoLinha(linha)"
+                aria-label="Ação na importação"
+                @update:model-value="(v) => (linha.acao = v as AcaoLinhaExtrato)"
+              />
+            </div>
+            <div v-if="linha.acao === 'importar'" class="w-36">
               <UiSelect
                 :model-value="linha.categoriaId"
                 :opcoes="opcoesCategorias"
@@ -308,7 +404,8 @@ function alternarTodos(marcar: boolean) {
     <div v-else-if="passo === 3 && resultado" class="space-y-3 py-4 text-center">
       <p class="font-display text-2xl font-bold text-emerald-900">Importação concluída!</p>
       <p class="text-sm font-medium text-zinc-700">
-        <strong>{{ resultado.importados }}</strong> lançamento(s) adicionado(s) e
+        <strong>{{ resultado.importados }}</strong> adicionado(s),
+        <strong>{{ resultado.conciliados ?? 0 }}</strong> conciliado(s) e
         <strong>{{ resultado.ignoradosDuplicados }}</strong> duplicado(s) ignorado(s).
       </p>
       <div class="flex justify-center gap-4 text-xs font-bold">

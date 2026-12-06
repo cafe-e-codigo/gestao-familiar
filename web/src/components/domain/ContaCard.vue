@@ -38,7 +38,15 @@ const deslocamento = computed(() => props.conta.saldoProjetadoCents - props.cont
   <article class="nb-panel grain sketch-hachure p-5" :class="TONS[props.tom]">
     <div class="mb-5 flex items-start justify-between gap-3">
       <div class="min-w-0">
-        <p class="truncate font-display text-2xl leading-tight">{{ conta.nome }}</p>
+        <div class="flex flex-wrap items-center gap-2">
+          <p class="truncate font-display text-2xl leading-tight">{{ conta.nome }}</p>
+          <span
+            v-if="conta.principal"
+            class="rounded-md border border-zinc-950 bg-[#fde68a] px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-[.12em] text-zinc-950"
+          >
+            Principal
+          </span>
+        </div>
         <p class="mt-0.5 text-[11px] font-bold uppercase tracking-[.13em] text-zinc-600">
           {{ rotuloTipo }}
         </p>

@@ -26,6 +26,7 @@ export interface ParametrosListaLancamentos {
   status?: StatusFiltro;
   tipo?: TipoMovimento;
   m?: string;
+  contaId?: number;
   order?: OrdemLista;
   incluirItensCartao?: boolean;
 }
@@ -37,6 +38,7 @@ function montarCaminho(parametros: ParametrosListaLancamentos): string {
     status: parametros.status,
     tipo: parametros.tipo,
     m: parametros.m,
+    contaId: parametros.contaId,
     order: parametros.order,
     incluirItensCartao: parametros.incluirItensCartao ? "true" : undefined,
   })}`;

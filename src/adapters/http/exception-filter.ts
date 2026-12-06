@@ -13,20 +13,28 @@ import { ErroDeValidacao } from "./validacao";
 const TITULOS: Record<string, string> = {
   "/problems/validation-error": "Falha de validação",
   "/problems/unauthenticated": "Não autenticado",
+  "/problems/forbidden": "Acesso proibido",
   "/problems/not-found": "Não encontrado",
   "/problems/conflict": "Conflito",
+  "/problems/gone": "Recurso expirado",
   "/problems/domain-rule": "Regra de negócio",
   "/problems/rate-limited": "Muitas tentativas",
+  "/problems/service-unavailable": "Serviço indisponível",
+  "/problems/gateway-timeout": "Tempo esgotado",
   "/problems/internal-error": "Erro interno",
 };
 
 const typeDoStatus = (status: number): string => {
   if (status === 400) return "/problems/validation-error";
   if (status === 401) return "/problems/unauthenticated";
+  if (status === 403) return "/problems/forbidden";
   if (status === 404) return "/problems/not-found";
   if (status === 409) return "/problems/conflict";
+  if (status === 410) return "/problems/gone";
   if (status === 422) return "/problems/domain-rule";
   if (status === 429) return "/problems/rate-limited";
+  if (status === 503) return "/problems/service-unavailable";
+  if (status === 504) return "/problems/gateway-timeout";
   return "/problems/internal-error";
 };
 

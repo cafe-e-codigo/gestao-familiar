@@ -27,6 +27,8 @@ export function useLancamentos(
     status?: StatusFiltro;
     tipo?: Ref<TipoMovimento | undefined>;
     m?: Ref<string | undefined>;
+    contaId?: Ref<number | undefined>;
+    habilitado?: Ref<boolean>;
     order?: OrdemLista;
     incluirItensCartao?: Ref<boolean>;
   } = {},
@@ -35,6 +37,8 @@ export function useLancamentos(
   const status = opcoes.status;
   const tipo = opcoes.tipo;
   const m = opcoes.m;
+  const contaId = opcoes.contaId;
+  const habilitado = opcoes.habilitado;
   const order = opcoes.order ?? "data_desc";
   const incluirItensCartao = opcoes.incluirItensCartao;
   const invalidacao = useInvalidacaoStore();
@@ -53,6 +57,7 @@ export function useLancamentos(
   let sequencia = 0;
 
   async function carregar() {
+    if (habilitado && !habilitado.value) return;
     const minhaVez = ++sequencia;
     carregando.value = true;
     erro.value = null;
@@ -63,6 +68,7 @@ export function useLancamentos(
         status,
         tipo: tipo?.value,
         m: m?.value,
+        contaId: contaId?.value,
         order,
         incluirItensCartao: incluirItensCartao?.value,
       });
@@ -91,6 +97,7 @@ export function useLancamentos(
         status,
         tipo: tipo?.value,
         m: m?.value,
+        contaId: contaId?.value,
         order,
         incluirItensCartao: incluirItensCartao?.value,
       });
@@ -172,7 +179,14 @@ export function useLancamentos(
   const desfazerPagamento = (item: ItemLancamento) => alternarPagamento(item, "pendente");
 
   watch(
-    [() => invalidacao.token, () => incluirItensCartao?.value, () => tipo?.value, () => m?.value],
+    [
+      () => invalidacao.token,
+      () => incluirItensCartao?.value,
+      () => tipo?.value,
+      () => m?.value,
+      () => contaId?.value,
+      () => habilitado?.value ?? true,
+    ],
     () => void carregar(),
   );
   void carregar();

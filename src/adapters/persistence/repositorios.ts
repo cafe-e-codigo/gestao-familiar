@@ -20,6 +20,7 @@ import {
 } from "../../application";
 import type {
   BandeiraCartao,
+  CandidatosConciliacaoExtrato,
   CartaoComResumo,
   CartaoRepositorio,
   CategoriaRepositorio,
@@ -101,6 +102,7 @@ interface RowConta {
   nome: string;
   tipo: TipoConta;
   saldo_inicial_centavos: string | number;
+  principal?: boolean;
   criado_em: string;
   atualizado_em: string;
   disponivel_centavos?: string | number;
@@ -190,6 +192,7 @@ const paraContaComSaldos = (row: RowConta): ContaComSaldos => {
       Dinheiro.de(saldoInicial),
       row.criado_em,
       row.atualizado_em,
+      Boolean(row.principal),
     ),
     saldoDisponivelCents:
       row.disponivel_centavos !== undefined ? Number(row.disponivel_centavos) : saldoInicial,
@@ -213,7 +216,7 @@ SELECT l.id, l.tipo, l.descricao, l.valor_centavos, l.data,
   LEFT JOIN conta cd ON cd.id = l.conta_destino_id AND cd.usuario_id = l.usuario_id
   JOIN categoria cat ON cat.id = l.categoria_id AND cat.usuario_id = l.usuario_id`;
 
-const EXPR_DATA_EFETIVA = `CASE
+export const EXPR_DATA_EFETIVA = `CASE
   WHEN l.pago_em IS NOT NULL THEN
     TO_CHAR((l.pago_em::timestamptz AT TIME ZONE 'America/Sao_Paulo'), 'YYYY-MM-DD')
   WHEN l.cartao_id IS NOT NULL AND l.fatura_competencia IS NOT NULL THEN
@@ -488,6 +491,10 @@ export class LancamentoRepositorioPostgres implements LancamentoRepositorio {
         params.push(competencia.fim().toString());
         where.push(`(${EXPR_DATA_EFETIVA}) <= $${params.length}`);
       }
+      if (filtro.contaId !== undefined) {
+        params.push(filtro.contaId);
+        where.push(`(l.conta_id = $${params.length} OR l.conta_destino_id = $${params.length})`);
+      }
 
       const clausula = `WHERE ${where.join(" AND ")}`;
       const limitParam = params.length + 1;
@@ -529,6 +536,10 @@ export class LancamentoRepositorioPostgres implements LancamentoRepositorio {
       whereAgrupado.push(`m.data_vencimento >= $${params.length}`);
       params.push(competencia.fim().toString());
       whereAgrupado.push(`m.data_vencimento <= $${params.length}`);
+    }
+    if (filtro.contaId !== undefined) {
+      params.push(filtro.contaId);
+      whereAgrupado.push(`(m.conta_id = $${params.length} OR m.destino_id = $${params.length})`);
     }
 
     const cteMovimentos = `
@@ -611,39 +622,72 @@ export class LancamentoRepositorioPostgres implements LancamentoRepositorio {
     return { itens: linhasRes.rows.map(paraLinha), total };
   }
 
-  async resumo(ownerId: number, competencia: string, hoje: string): Promise<ResumoDoMes> {
+  async resumo(
+    ownerId: number,
+    competencia: string,
+    hoje: string,
+    contaId?: number,
+  ): Promise<ResumoDoMes> {
     const comp = Competencia.de(competencia);
     const inicio = comp.inicio().toString();
     const fim = comp.fim().toString();
 
+    const filtroContaSql = contaId !== undefined ? " AND (l.conta_id = $2 OR l.conta_destino_id = $2)" : "";
+    const tipoEfetivoSql =
+      contaId !== undefined
+        ? `CASE
+             WHEN l.tipo = 'transferencia' AND l.conta_destino_id = $2 THEN 'entrada'
+             WHEN l.tipo = 'transferencia' AND l.conta_id = $2 THEN 'saida'
+             ELSE l.tipo
+           END`
+        : "l.tipo";
+
     const cteEfetivos = `
       WITH efetivos AS (
-        SELECT l.tipo,
+        SELECT ${tipoEfetivoSql} AS tipo,
                l.valor_centavos,
                l.pago_em,
                ${EXPR_DATA_EFETIVA} AS data_efetiva
           FROM lancamento l
-         WHERE l.usuario_id = $1
+         WHERE l.usuario_id = $1${filtroContaSql}
       )`;
 
+    const paramsInicial = contaId !== undefined ? [ownerId, contaId] : [ownerId];
+    const sqlInicial =
+      contaId !== undefined
+        ? "SELECT COALESCE(SUM(saldo_inicial_centavos), 0) AS v FROM conta WHERE usuario_id = $1 AND id = $2"
+        : "SELECT COALESCE(SUM(saldo_inicial_centavos), 0) AS v FROM conta WHERE usuario_id = $1";
+
+    const paramsDelta = contaId !== undefined ? [ownerId, contaId, fim] : [ownerId, fim];
+    const fimParamDelta = contaId !== undefined ? "$3" : "$2";
+    const sqlDelta = `
+      WITH base_delta AS (
+        SELECT ${tipoEfetivoSql} AS tipo,
+               l.valor_centavos,
+               l.pago_em,
+               ${EXPR_DATA_EFETIVA} AS data_efetiva
+          FROM lancamento l
+         WHERE l.usuario_id = $1${filtroContaSql}
+      )
+      SELECT COALESCE(SUM(CASE
+                WHEN pago_em IS NOT NULL AND tipo = 'entrada' THEN valor_centavos
+                WHEN pago_em IS NOT NULL AND tipo = 'saida'   THEN -valor_centavos
+                ELSE 0 END), 0) AS disp,
+              COALESCE(SUM(CASE
+                WHEN (pago_em IS NOT NULL OR data_efetiva <= ${fimParamDelta}) AND tipo = 'entrada' THEN valor_centavos
+                WHEN (pago_em IS NOT NULL OR data_efetiva <= ${fimParamDelta}) AND tipo = 'saida'   THEN -valor_centavos
+                ELSE 0 END), 0) AS proj
+         FROM base_delta`;
+
+    const paramsAgg =
+      contaId !== undefined ? [ownerId, contaId, inicio, fim, hoje] : [ownerId, inicio, fim, hoje];
+    const pIni = contaId !== undefined ? "$3" : "$2";
+    const pFim = contaId !== undefined ? "$4" : "$3";
+    const pHoje = contaId !== undefined ? "$5" : "$4";
+
     const [inicialRes, deltaRes, agregadoRes] = await Promise.all([
-      this.conexao.query<{ v: string | number }>(
-        "SELECT COALESCE(SUM(saldo_inicial_centavos), 0) AS v FROM conta WHERE usuario_id = $1",
-        [ownerId],
-      ),
-      this.conexao.query<{ disp: string | number; proj: string | number }>(
-        `SELECT COALESCE(SUM(CASE
-                  WHEN pago_em IS NOT NULL AND tipo = 'entrada' THEN valor_centavos
-                  WHEN pago_em IS NOT NULL AND tipo = 'saida'   THEN -valor_centavos
-                  ELSE 0 END), 0) AS disp,
-                COALESCE(SUM(CASE
-                  WHEN tipo = 'entrada' THEN valor_centavos
-                  WHEN tipo = 'saida'   THEN -valor_centavos
-                  ELSE 0 END), 0) AS proj
-           FROM lancamento
-          WHERE usuario_id = $1`,
-        [ownerId],
-      ),
+      this.conexao.query<{ v: string | number }>(sqlInicial, paramsInicial),
+      this.conexao.query<{ disp: string | number; proj: string | number }>(sqlDelta, paramsDelta),
       this.conexao.query<{
         entradas: string | number;
         saidas: string | number;
@@ -657,18 +701,18 @@ export class LancamentoRepositorioPostgres implements LancamentoRepositorio {
         total_atrasados_globais: string | number;
       }>(
         `${cteEfetivos}
-         SELECT COALESCE(SUM(valor_centavos) FILTER (WHERE tipo = 'entrada' AND data_efetiva >= $2 AND data_efetiva <= $3), 0) AS entradas,
-                COALESCE(SUM(valor_centavos) FILTER (WHERE tipo = 'saida'   AND data_efetiva >= $2 AND data_efetiva <= $3), 0) AS saidas,
-                COALESCE(SUM(valor_centavos) FILTER (WHERE tipo = 'saida'   AND data_efetiva >= $2 AND data_efetiva <= $3 AND pago_em IS NOT NULL), 0) AS pago,
-                COALESCE(SUM(valor_centavos) FILTER (WHERE tipo = 'saida'   AND data_efetiva >= $2 AND data_efetiva <= $3 AND pago_em IS NULL), 0) AS pendente,
-                COALESCE(SUM(valor_centavos) FILTER (WHERE tipo = 'saida'   AND data_efetiva >= $2 AND data_efetiva <= $3 AND pago_em IS NULL AND data_efetiva < $4), 0) AS atrasado,
-                COUNT(*) FILTER (WHERE tipo = 'saida' AND data_efetiva >= $2 AND data_efetiva <= $3 AND pago_em IS NOT NULL) AS qtd_pago,
-                COUNT(*) FILTER (WHERE tipo = 'saida' AND data_efetiva >= $2 AND data_efetiva <= $3 AND pago_em IS NULL) AS qtd_pendente,
-                COUNT(*) FILTER (WHERE tipo = 'saida' AND data_efetiva >= $2 AND data_efetiva <= $3 AND pago_em IS NULL AND data_efetiva < $4) AS qtd_atrasado,
-                MIN(data_efetiva) FILTER (WHERE pago_em IS NULL AND data_efetiva < $4) AS desde,
-                COALESCE(SUM(valor_centavos) FILTER (WHERE pago_em IS NULL AND data_efetiva < $4), 0) AS total_atrasados_globais
+         SELECT COALESCE(SUM(valor_centavos) FILTER (WHERE tipo = 'entrada' AND data_efetiva >= ${pIni} AND data_efetiva <= ${pFim}), 0) AS entradas,
+                COALESCE(SUM(valor_centavos) FILTER (WHERE tipo = 'saida'   AND data_efetiva >= ${pIni} AND data_efetiva <= ${pFim}), 0) AS saidas,
+                COALESCE(SUM(valor_centavos) FILTER (WHERE tipo = 'saida'   AND data_efetiva >= ${pIni} AND data_efetiva <= ${pFim} AND pago_em IS NOT NULL), 0) AS pago,
+                COALESCE(SUM(valor_centavos) FILTER (WHERE tipo = 'saida'   AND data_efetiva >= ${pIni} AND data_efetiva <= ${pFim} AND pago_em IS NULL), 0) AS pendente,
+                COALESCE(SUM(valor_centavos) FILTER (WHERE tipo = 'saida'   AND data_efetiva >= ${pIni} AND data_efetiva <= ${pFim} AND pago_em IS NULL AND data_efetiva < ${pHoje}), 0) AS atrasado,
+                COUNT(*) FILTER (WHERE tipo = 'saida' AND data_efetiva >= ${pIni} AND data_efetiva <= ${pFim} AND pago_em IS NOT NULL) AS qtd_pago,
+                COUNT(*) FILTER (WHERE tipo = 'saida' AND data_efetiva >= ${pIni} AND data_efetiva <= ${pFim} AND pago_em IS NULL) AS qtd_pendente,
+                COUNT(*) FILTER (WHERE tipo = 'saida' AND data_efetiva >= ${pIni} AND data_efetiva <= ${pFim} AND pago_em IS NULL AND data_efetiva < ${pHoje}) AS qtd_atrasado,
+                MIN(data_efetiva) FILTER (WHERE pago_em IS NULL AND data_efetiva < ${pHoje}) AS desde,
+                COALESCE(SUM(valor_centavos) FILTER (WHERE pago_em IS NULL AND data_efetiva < ${pHoje}), 0) AS total_atrasados_globais
            FROM efetivos`,
-        [ownerId, inicio, fim, hoje],
+        paramsAgg,
       ),
     ]);
 
@@ -700,7 +744,7 @@ export class LancamentoRepositorioPostgres implements LancamentoRepositorio {
     };
   }
 
-  async graficos(ownerId: number, competencia: string): Promise<GraficosDoMes> {
+  async graficos(ownerId: number, competencia: string, contaId?: number): Promise<GraficosDoMes> {
     const deslocarCompetencia = (comp: string, delta: number): string => {
       const [anoStr, mesStr] = comp.split("-");
       const total = Number(anoStr) * 12 + (Number(mesStr) - 1) + delta;
@@ -716,16 +760,53 @@ export class LancamentoRepositorioPostgres implements LancamentoRepositorio {
       deslocarCompetencia(competencia, i + 1),
     );
 
-    const cteEfetivos = `
+    const filtroContaEfetivos =
+      contaId !== undefined ? " AND (l.conta_id = $4 OR l.conta_destino_id = $4)" : "";
+    const tipoEfetivoSql =
+      contaId !== undefined
+        ? `CASE
+             WHEN l.tipo = 'transferencia' AND l.conta_destino_id = $4 THEN 'entrada'
+             WHEN l.tipo = 'transferencia' AND l.conta_id = $4 THEN 'saida'
+             ELSE l.tipo
+           END`
+        : "l.tipo";
+
+    const cteEfetivos4 = `
       WITH efetivos AS (
-        SELECT l.tipo,
+        SELECT ${tipoEfetivoSql} AS tipo,
                l.valor_centavos,
                l.pago_em,
                l.categoria_id,
                ${EXPR_DATA_EFETIVA} AS data_efetiva
           FROM lancamento l
-         WHERE l.usuario_id = $1
+         WHERE l.usuario_id = $1${filtroContaEfetivos}
       )`;
+
+    const filtroContaCat =
+      contaId !== undefined ? " AND (l.conta_id = $3 OR l.conta_destino_id = $3)" : "";
+    const tipoCatSql =
+      contaId !== undefined
+        ? `CASE
+             WHEN l.tipo = 'transferencia' AND l.conta_destino_id = $3 THEN 'entrada'
+             WHEN l.tipo = 'transferencia' AND l.conta_id = $3 THEN 'saida'
+             ELSE l.tipo
+           END`
+        : "l.tipo";
+
+    const paramsEvo =
+      contaId !== undefined
+        ? [ownerId, mesesEvolucao[0]!, mesesEvolucao[5]!, contaId]
+        : [ownerId, mesesEvolucao[0]!, mesesEvolucao[5]!];
+    const paramsCat = contaId !== undefined ? [ownerId, competencia, contaId] : [ownerId, competencia];
+    const paramsPend =
+      contaId !== undefined
+        ? [ownerId, mesesFuturos[0]!, mesesFuturos[5]!, contaId]
+        : [ownerId, mesesFuturos[0]!, mesesFuturos[5]!];
+    const paramsFut =
+      contaId !== undefined
+        ? [ownerId, mesesFuturos[0]!, mesesFuturos[5]!, contaId]
+        : [ownerId, mesesFuturos[0]!, mesesFuturos[5]!];
+    const paramsParc = contaId !== undefined ? [ownerId, contaId] : [ownerId];
 
     const [evoRes, catRes, pendRes, faturasFutRes, parcRes] = await Promise.all([
       this.conexao.query<{
@@ -733,21 +814,28 @@ export class LancamentoRepositorioPostgres implements LancamentoRepositorio {
         entradas: string | number;
         saidas: string | number;
       }>(
-        `${cteEfetivos}
+        `${cteEfetivos4}
          SELECT SUBSTRING(data_efetiva, 1, 7) AS comp,
                 COALESCE(SUM(CASE WHEN tipo = 'entrada' THEN valor_centavos ELSE 0 END), 0) AS entradas,
                 COALESCE(SUM(CASE WHEN tipo = 'saida'   THEN valor_centavos ELSE 0 END), 0) AS saidas
            FROM efetivos
           WHERE SUBSTRING(data_efetiva, 1, 7) >= $2 AND SUBSTRING(data_efetiva, 1, 7) <= $3
           GROUP BY comp`,
-        [ownerId, mesesEvolucao[0]!, mesesEvolucao[5]!],
+        paramsEvo,
       ),
       this.conexao.query<{
         categoria_id: string | number;
         categoria_nome: string;
         total: string | number;
       }>(
-        `${cteEfetivos}
+        `WITH efetivos AS (
+           SELECT ${tipoCatSql} AS tipo,
+                  l.valor_centavos,
+                  l.categoria_id,
+                  ${EXPR_DATA_EFETIVA} AS data_efetiva
+             FROM lancamento l
+            WHERE l.usuario_id = $1${filtroContaCat}
+         )
          SELECT c.id AS categoria_id,
                 c.nome AS categoria_nome,
                 COALESCE(SUM(e.valor_centavos), 0) AS total
@@ -756,13 +844,13 @@ export class LancamentoRepositorioPostgres implements LancamentoRepositorio {
           WHERE e.tipo = 'saida' AND SUBSTRING(e.data_efetiva, 1, 7) = $2
           GROUP BY c.id, c.nome
           ORDER BY total DESC, c.nome ASC`,
-        [ownerId, competencia],
+        paramsCat,
       ),
       this.conexao.query<{
         comp: string;
         total: string | number;
       }>(
-        `${cteEfetivos}
+        `${cteEfetivos4}
          SELECT SUBSTRING(data_efetiva, 1, 7) AS comp,
                 COALESCE(SUM(valor_centavos), 0) AS total
            FROM efetivos
@@ -771,7 +859,7 @@ export class LancamentoRepositorioPostgres implements LancamentoRepositorio {
             AND SUBSTRING(data_efetiva, 1, 7) >= $2
             AND SUBSTRING(data_efetiva, 1, 7) <= $3
           GROUP BY comp`,
-        [ownerId, mesesFuturos[0]!, mesesFuturos[5]!],
+        paramsPend,
       ),
       this.conexao.query<{
         cartao_id: string | number;
@@ -782,8 +870,8 @@ export class LancamentoRepositorioPostgres implements LancamentoRepositorio {
           WHERE usuario_id = $1
             AND cartao_id IS NOT NULL
             AND fatura_competencia >= $2
-            AND fatura_competencia <= $3`,
-        [ownerId, mesesFuturos[0]!, mesesFuturos[5]!],
+            AND fatura_competencia <= $3${contaId !== undefined ? " AND conta_id = $4" : ""}`,
+        paramsFut,
       ),
       this.conexao.query<{
         cartao_id: string | number;
@@ -804,9 +892,9 @@ export class LancamentoRepositorioPostgres implements LancamentoRepositorio {
             AND fatura_competencia IS NOT NULL
             AND parcela_atual IS NOT NULL
             AND parcela_total IS NOT NULL
-            AND parcela_atual < parcela_total
+            AND parcela_atual < parcela_total${contaId !== undefined ? " AND conta_id = $2" : ""}
           ORDER BY cartao_id, data, LOWER(descricao), valor_centavos, parcela_total, parcela_atual DESC`,
-        [ownerId],
+        paramsParc,
       ),
     ]);
 
@@ -883,8 +971,12 @@ export class LancamentoRepositorioPostgres implements LancamentoRepositorio {
 
 /* ---------- contas ---------- */
 
-const SQL_CONTA_SALDOS = `
-SELECT c.id, c.usuario_id, c.nome, c.tipo, c.saldo_inicial_centavos, c.criado_em, c.atualizado_em,
+const montarSqlContaSaldos = (fimMesParam?: string) => {
+  const condicaoProjetado = fimMesParam
+    ? `(l.pago_em IS NOT NULL OR (${EXPR_DATA_EFETIVA}) <= ${fimMesParam})`
+    : "TRUE";
+  return `
+SELECT c.id, c.usuario_id, c.nome, c.tipo, c.saldo_inicial_centavos, c.principal, c.criado_em, c.atualizado_em,
        c.saldo_inicial_centavos + COALESCE(SUM(
          CASE WHEN l.pago_em IS NOT NULL THEN
            CASE l.tipo
@@ -895,65 +987,88 @@ SELECT c.id, c.usuario_id, c.nome, c.tipo, c.saldo_inicial_centavos, c.criado_em
            END
          END), 0) AS disponivel_centavos,
        c.saldo_inicial_centavos + COALESCE(SUM(
-         CASE l.tipo
-           WHEN 'entrada' THEN l.valor_centavos
-           WHEN 'saida'  THEN -l.valor_centavos
-           WHEN 'transferencia' THEN
-             CASE WHEN l.conta_destino_id = c.id THEN l.valor_centavos ELSE -l.valor_centavos END
+         CASE WHEN ${condicaoProjetado} THEN
+           CASE l.tipo
+             WHEN 'entrada' THEN l.valor_centavos
+             WHEN 'saida'  THEN -l.valor_centavos
+             WHEN 'transferencia' THEN
+               CASE WHEN l.conta_destino_id = c.id THEN l.valor_centavos ELSE -l.valor_centavos END
+           END
          END), 0) AS projetado_centavos
   FROM conta c
   LEFT JOIN lancamento l
     ON (l.conta_id = c.id OR l.conta_destino_id = c.id)
    AND l.usuario_id = c.usuario_id`;
+};
 
 export class ContaRepositorioPostgres implements ContaRepositorio {
   constructor(private readonly conexao: Conexao) {}
 
   async inserir(conta: Conta): Promise<number> {
     try {
-      const res = await this.conexao.query<{ id: number }>(
-        `INSERT INTO conta (usuario_id, nome, tipo, saldo_inicial_centavos, criado_em, atualizado_em)
-         VALUES ($1, $2, $3, $4, $5, $6)
-         RETURNING id`,
-        [
-          conta.usuarioId,
-          conta.nome,
-          conta.tipo,
-          conta.saldoInicial.centavos,
-          conta.criadoEm,
-          conta.atualizadoEm,
-        ],
-      );
-      return Number(res.rows[0]!.id);
+      return await this.conexao.transacao(async (client) => {
+        if (conta.principal) {
+          await client.query(
+            "UPDATE conta SET principal = FALSE WHERE usuario_id = $1 AND principal = TRUE",
+            [conta.usuarioId],
+          );
+        }
+        const res = await client.query<{ id: number }>(
+          `INSERT INTO conta (usuario_id, nome, tipo, saldo_inicial_centavos, principal, criado_em, atualizado_em)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)
+           RETURNING id`,
+          [
+            conta.usuarioId,
+            conta.nome,
+            conta.tipo,
+            conta.saldoInicial.centavos,
+            conta.principal,
+            conta.criadoEm,
+            conta.atualizadoEm,
+          ],
+        );
+        return Number(res.rows[0]!.id);
+      });
     } catch (erro) {
       throw erroDeInsercao(erro);
     }
   }
 
-  async buscar(ownerId: number, id: number): Promise<ContaComSaldos | null> {
-    const res = await this.conexao.query<RowConta>(
-      `${SQL_CONTA_SALDOS} WHERE c.usuario_id = $1 AND c.id = $2 GROUP BY c.id`,
-      [ownerId, id],
-    );
+  async buscar(ownerId: number, id: number, fimMesAtual?: string): Promise<ContaComSaldos | null> {
+    const params: (string | number)[] = [ownerId, id];
+    const sql = fimMesAtual
+      ? `${montarSqlContaSaldos("$3")} WHERE c.usuario_id = $1 AND c.id = $2 GROUP BY c.id`
+      : `${montarSqlContaSaldos()} WHERE c.usuario_id = $1 AND c.id = $2 GROUP BY c.id`;
+    if (fimMesAtual) params.push(fimMesAtual);
+    const res = await this.conexao.query<RowConta>(sql, params);
     const row = res.rows[0];
     return row === undefined ? null : paraContaComSaldos(row);
   }
 
   async atualizar(conta: Conta): Promise<void> {
     try {
-      const res = await this.conexao.query(
-        `UPDATE conta SET nome = $1, tipo = $2, saldo_inicial_centavos = $3, atualizado_em = $4
-          WHERE usuario_id = $5 AND id = $6`,
-        [
-          conta.nome,
-          conta.tipo,
-          conta.saldoInicial.centavos,
-          conta.atualizadoEm,
-          conta.usuarioId,
-          conta.id,
-        ],
-      );
-      if ((res.rowCount ?? 0) === 0) throw new NaoEncontradoError("Conta");
+      await this.conexao.transacao(async (client) => {
+        if (conta.principal) {
+          await client.query(
+            "UPDATE conta SET principal = FALSE WHERE usuario_id = $1 AND principal = TRUE AND id <> $2",
+            [conta.usuarioId, conta.id],
+          );
+        }
+        const res = await client.query(
+          `UPDATE conta SET nome = $1, tipo = $2, saldo_inicial_centavos = $3, principal = $4, atualizado_em = $5
+            WHERE usuario_id = $6 AND id = $7`,
+          [
+            conta.nome,
+            conta.tipo,
+            conta.saldoInicial.centavos,
+            conta.principal,
+            conta.atualizadoEm,
+            conta.usuarioId,
+            conta.id,
+          ],
+        );
+        if ((res.rowCount ?? 0) === 0) throw new NaoEncontradoError("Conta");
+      });
     } catch (erro) {
       if (erro instanceof NaoEncontradoError) throw erro;
       throw erroDeInsercao(erro);
@@ -976,6 +1091,7 @@ export class ContaRepositorioPostgres implements ContaRepositorio {
   async listar(
     ownerId: number,
     paginacao: Paginacao,
+    fimMesAtual?: string,
   ): Promise<{ itens: ContaComSaldos[]; total: number }> {
     const totalRes = await this.conexao.query<{ total: string | number }>(
       "SELECT COUNT(*) AS total FROM conta WHERE usuario_id = $1",
@@ -983,11 +1099,19 @@ export class ContaRepositorioPostgres implements ContaRepositorio {
     );
     const total = Number(totalRes.rows[0]?.total ?? 0);
 
-    const linhasRes = await this.conexao.query<RowConta>(
-      `${SQL_CONTA_SALDOS} WHERE c.usuario_id = $1 GROUP BY c.id
-        ORDER BY c.id ASC LIMIT $2 OFFSET $3`,
-      [ownerId, paginacao.pageSize, (paginacao.page - 1) * paginacao.pageSize],
-    );
+    const params: (string | number)[] = [
+      ownerId,
+      paginacao.pageSize,
+      (paginacao.page - 1) * paginacao.pageSize,
+    ];
+    const sql = fimMesAtual
+      ? `${montarSqlContaSaldos("$4")} WHERE c.usuario_id = $1 GROUP BY c.id
+        ORDER BY c.principal DESC, c.id ASC LIMIT $2 OFFSET $3`
+      : `${montarSqlContaSaldos()} WHERE c.usuario_id = $1 GROUP BY c.id
+        ORDER BY c.principal DESC, c.id ASC LIMIT $2 OFFSET $3`;
+    if (fimMesAtual) params.push(fimMesAtual);
+
+    const linhasRes = await this.conexao.query<RowConta>(sql, params);
 
     return { itens: linhasRes.rows.map(paraContaComSaldos), total };
   }
@@ -1192,6 +1316,91 @@ export class ContaRepositorioPostgres implements ContaRepositorio {
     return new Set(res.rows.map((r) => r.chave_dedup));
   }
 
+  async listarCandidatosConciliacao(
+    ownerId: number,
+    contaId: number,
+    dataInicio: string,
+    dataFim: string,
+  ): Promise<CandidatosConciliacaoExtrato> {
+    const deslocarDias = (iso: string, dias: number): string => {
+      const dt = new Date(`${iso}T12:00:00Z`);
+      dt.setUTCDate(dt.getUTCDate() + dias);
+      return dt.toISOString().slice(0, 10);
+    };
+    const inicioJanela = deslocarDias(dataInicio, -5);
+    const fimJanela = deslocarDias(dataFim, 5);
+
+    const [lancRes, fatRes] = await Promise.all([
+      this.conexao.query<{
+        id: string | number;
+        tipo: "entrada" | "saida";
+        descricao: string;
+        valor_centavos: string | number;
+        data: string;
+        data_vencimento: string | null;
+        pago_em: string | null;
+        chave_dedup: string | null;
+      }>(
+        `SELECT id, tipo, descricao, valor_centavos, data, data_vencimento, pago_em, chave_dedup
+           FROM lancamento
+          WHERE usuario_id = $1
+            AND conta_id = $2
+            AND cartao_id IS NULL
+            AND tipo IN ('entrada', 'saida')
+            AND data >= $3
+            AND data <= $4
+          ORDER BY data ASC, id ASC`,
+        [ownerId, contaId, inicioJanela, fimJanela],
+      ),
+      this.conexao.query<{
+        cartao_id: string | number;
+        cartao_nome: string;
+        fatura_competencia: string;
+        total_cents: string | number;
+        paga: boolean;
+        data_vencimento: string | null;
+        pago_em: string | null;
+      }>(
+        `SELECT l.cartao_id,
+                ct.nome AS cartao_nome,
+                l.fatura_competencia,
+                SUM(l.valor_centavos)::bigint AS total_cents,
+                BOOL_AND(l.pago_em IS NOT NULL) AS paga,
+                MAX(l.fatura_vencimento) AS data_vencimento,
+                MAX(l.pago_em) AS pago_em
+           FROM lancamento l
+           JOIN cartao ct ON ct.id = l.cartao_id AND ct.usuario_id = l.usuario_id
+          WHERE l.usuario_id = $1
+            AND l.conta_id = $2
+            AND l.cartao_id IS NOT NULL
+          GROUP BY l.cartao_id, ct.nome, l.fatura_competencia`,
+        [ownerId, contaId],
+      ),
+    ]);
+
+    return {
+      lancamentos: lancRes.rows.map((r) => ({
+        id: Number(r.id),
+        tipo: r.tipo,
+        descricao: r.descricao,
+        valorCents: Number(r.valor_centavos),
+        data: r.data,
+        dataVencimento: r.data_vencimento,
+        pagoEm: r.pago_em,
+        chaveDedup: r.chave_dedup,
+      })),
+      faturas: fatRes.rows.map((r) => ({
+        cartaoId: Number(r.cartao_id),
+        cartaoNome: r.cartao_nome,
+        competencia: r.fatura_competencia,
+        totalCents: Number(r.total_cents),
+        paga: Boolean(r.paga),
+        dataVencimento: r.data_vencimento,
+        pagoEm: r.pago_em,
+      })),
+    };
+  }
+
   async confirmarImportacaoExtrato(dados: {
     ownerId: number;
     contaId: number;
@@ -1207,16 +1416,27 @@ export class ContaRepositorioPostgres implements ContaRepositorio {
       descricao: string;
       valorCents: number;
       categoriaId: number;
+      conciliarComId?: number;
     }>;
   }): Promise<ResultadoImportacaoExtrato> {
     return this.conexao.transacao(async (client) => {
+      let maxData: string | null = null;
+      for (const item of dados.itens) {
+        if (maxData === null || item.data > maxData) {
+          maxData = item.data;
+        }
+      }
+      const competencia = maxData ? maxData.slice(0, 7) : null;
+
       const impRes = await client.query<{ id: number }>(
         `INSERT INTO importacao
-           (usuario_id, fonte, arquivo_hash, arquivo_nome, linhas_total, linhas_novas, criado_em, processado_em)
-         VALUES ($1, $2, $3, $4, $5, 0, $6, $6)
+           (usuario_id, conta_id, competencia, fonte, arquivo_hash, arquivo_nome, linhas_total, linhas_novas, criado_em, processado_em)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 0, $8, $8)
          RETURNING id`,
         [
           dados.ownerId,
+          dados.contaId,
+          competencia,
           `extrato_${dados.fonte}`,
           dados.arquivoHash,
           dados.arquivoNome,
@@ -1227,12 +1447,42 @@ export class ContaRepositorioPostgres implements ContaRepositorio {
       const importacaoId = Number(impRes.rows[0]!.id);
 
       let importados = 0;
+      let conciliados = 0;
       let ignoradosDuplicados = 0;
       let totalEntradasCents = 0;
       let totalSaidasCents = 0;
 
       for (const item of dados.itens) {
-        const pagoEm = dados.jaPago ? dados.agoraIso : null;
+        const pagoEm = dados.jaPago ? `${item.data}T12:00:00.000Z` : null;
+
+        if (item.conciliarComId !== undefined) {
+          const upd = await client.query<{ id: number }>(
+            `UPDATE lancamento
+                SET chave_dedup = COALESCE(chave_dedup, $1),
+                    pago_em = COALESCE(pago_em, $2),
+                    atualizado_em = $3
+              WHERE id = $4
+                AND usuario_id = $5
+                AND conta_id = $6
+                AND cartao_id IS NULL
+              RETURNING id`,
+            [
+              item.chaveDedup,
+              pagoEm,
+              dados.agoraIso,
+              item.conciliarComId,
+              dados.ownerId,
+              dados.contaId,
+            ],
+          );
+          if ((upd.rowCount ?? 0) > 0) {
+            conciliados += 1;
+          } else {
+            ignoradosDuplicados += 1;
+          }
+          continue;
+        }
+
         const ins = await client.query<{ id: number }>(
           `INSERT INTO lancamento
              (usuario_id, conta_id, categoria_id, conta_destino_id, tipo, descricao,
@@ -1273,6 +1523,7 @@ export class ContaRepositorioPostgres implements ContaRepositorio {
 
       return {
         importados,
+        conciliados,
         ignoradosDuplicados,
         totalEntradasCents,
         totalSaidasCents,
@@ -1808,11 +2059,13 @@ export class CartaoRepositorioPostgres implements CartaoRepositorio {
     return this.conexao.transacao(async (client) => {
       const imp = await client.query<{ id: number }>(
         `INSERT INTO importacao
-           (usuario_id, fonte, arquivo_hash, arquivo_nome, linhas_total, linhas_novas, criado_em, processado_em)
-         VALUES ($1, $2, $3, $4, $5, 0, $6, $6)
+           (usuario_id, cartao_id, competencia, fonte, arquivo_hash, arquivo_nome, linhas_total, linhas_novas, criado_em, processado_em)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 0, $8, $8)
          RETURNING id`,
         [
           dados.ownerId,
+          dados.cartaoId,
+          dados.competencia,
           dados.fonte,
           dados.arquivoHash,
           dados.arquivoNome,

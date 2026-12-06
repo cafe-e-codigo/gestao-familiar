@@ -14,6 +14,7 @@ export const resumoQuerySchema = z
       .string()
       .regex(/^(20\d{2})-(0[1-9]|1[0-2])$/, "competência no formato AAAA-MM")
       .optional(),
+    contaId: z.coerce.number().int().positive().optional(),
   })
   .strict();
 

@@ -40,6 +40,7 @@ export class LancamentosController {
       status: query.status,
       tipo: query.tipo,
       m: query.m,
+      contaId: query.contaId,
       incluirItensCartao: query.incluirItensCartao === "true",
     });
     return pagina(itens.map(paraLancamento), total, query.page, query.pageSize);
