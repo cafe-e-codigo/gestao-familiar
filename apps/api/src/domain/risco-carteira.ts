@@ -8,10 +8,10 @@ import type {
   AtivoCarteira,
   PontoSerieMercado,
   PosicaoAtivo,
-} from "./investimentos.js";
-import { listarDiasUteisEntre } from "./investimentos.js";
+} from './investimentos.js';
+import { listarDiasUteisEntre } from './investimentos.js';
 
-export type JanelaRisco = "6m" | "12m" | "24m";
+export type JanelaRisco = '6m' | '12m' | '24m';
 
 export const LIMITE_FGC_INSTITUICAO_CENTS = 25_000_000;
 export const LIMITE_FGC_GLOBAL_CENTS = 100_000_000;
@@ -25,9 +25,29 @@ export interface SeriesMacroRisco {
   usdBrl: readonly PontoSerieMercado[];
 }
 
-export interface PontoIgpmMensal {
+export interface PontoMensalSerie {
   competencia: string;
   variacaoPct: number;
+}
+
+export type PontoIgpmMensal = PontoMensalSerie;
+
+export interface AcumuladoMensalResumo {
+  meses: PontoMensalSerie[];
+  acumuladoPct: number | null;
+}
+
+export type SemanticaSerieMercado =
+  'variacao_mensal' | 'taxa_diaria' | 'nivel_preco';
+
+export interface NivelPrecoResumo extends AcumuladoMensalResumo {
+  nivelInicial: number | null;
+  nivelFinal: number | null;
+}
+
+export interface ConsolidacaoSerieResumo extends AcumuladoMensalResumo {
+  nivelInicial: number | null;
+  nivelFinal: number | null;
 }
 
 export interface Igpm12mResumo {
@@ -77,7 +97,7 @@ export interface RelatorioRiscoCarteira {
   beneficioDiversificacaoPct: number;
   sharpe: number | null;
   sortino: number | null;
-  metodoVar: "historico" | "parametrico" | "insuficiente";
+  metodoVar: 'historico' | 'parametrico' | 'insuficiente';
   varDiario95Cents: number;
   varDiario99Cents: number;
   cvarDiario95Cents: number;
@@ -91,8 +111,13 @@ export interface RelatorioRiscoCarteira {
   betaIbovespa: number | null;
   correlacaoIbovespa: number | null;
   indiceConcentracaoHhi: number;
-  nivelConcentracaoHhi: "baixo" | "moderado" | "alto";
-  topConcentrados: Array<{ ativoId: number; codigo: string; nome: string; pesoPct: number }>;
+  nivelConcentracaoHhi: 'baixo' | 'moderado' | 'alto';
+  topConcentrados: Array<{
+    ativoId: number;
+    codigo: string;
+    nome: string;
+    pesoPct: number;
+  }>;
   exposicaoFgc: {
     totalCobertoCents: number;
     excessoGlobalCents: number;
@@ -103,7 +128,7 @@ export interface RelatorioRiscoCarteira {
     totalLiquidoCents: number;
     custoVidaMensalMedioCents: number;
     mesesCobertura: number | null;
-    status: "critico" | "atencao" | "saudavel";
+    status: 'critico' | 'atencao' | 'saudavel';
   };
   choqueJurosMais100BpsCents: number;
   riscosPorAtivo: RiscoAtivoDetalhe[];
@@ -112,68 +137,249 @@ export interface RelatorioRiscoCarteira {
 }
 
 function somarUmMesCompetencia(competencia: string): string {
-  const [anoStr, mesStr] = competencia.split("-");
+  const [anoStr, mesStr] = competencia.split('-');
   const ano = Number(anoStr);
   const mes = Number(mesStr);
   return mes === 12
-    ? `${String(ano + 1).padStart(4, "0")}-01`
-    : `${String(ano).padStart(4, "0")}-${String(mes + 1).padStart(2, "0")}`;
+    ? `${String(ano + 1).padStart(4, '0')}-01`
+    : `${String(ano).padStart(4, '0')}-${String(mes + 1).padStart(2, '0')}`;
 }
 
-/**
- * Consolida o IGP-M mensal nos últimos 12 meses até a competência da data de
- * referência: ignora pontos futuros, agrupa por competência `YYYY-MM` mantendo
- * o último valor do mês, ordena cronologicamente e só calcula o acumulado
- * composto quando há 12 competências consecutivas (sem lacunas).
- */
-function calcularIgpm12m(
-  serie: readonly PontoSerieMercado[],
-  dataReferencia: string,
-): Igpm12mResumo {
-  const competenciaReferencia = dataReferencia.slice(0, 7);
-  const porCompetencia = new Map<string, number>();
-  const ordenada = [...serie].sort((a, b) => a.data.localeCompare(b.data));
-  for (const ponto of ordenada) {
-    const competencia = ponto.data.slice(0, 7);
-    if (competencia > competenciaReferencia) continue;
-    if (!Number.isFinite(ponto.valorNum)) continue;
-    porCompetencia.set(competencia, ponto.valorNum);
-  }
-  const competencias = [...porCompetencia.keys()].sort((a, b) => a.localeCompare(b));
-  const ultimas = competencias.slice(-12);
-  const meses: PontoIgpmMensal[] = ultimas.map((competencia) => ({
-    competencia,
-    variacaoPct: porCompetencia.get(competencia) ?? 0,
-  }));
+function normalizarQuantidadeMeses(quantidadeMeses: number): number {
+  if (!Number.isFinite(quantidadeMeses)) return 12;
+  return Math.min(24, Math.max(1, Math.trunc(quantidadeMeses)));
+}
 
-  if (meses.length < 12) {
-    return { acumulado12mPct: null, meses };
-  }
-  for (let i = 1; i < meses.length; i++) {
-    if (somarUmMesCompetencia(meses[i - 1]!.competencia) !== meses[i]!.competencia) {
-      return { acumulado12mPct: null, meses };
+function saoCompetenciasConsecutivas(competencias: readonly string[]): boolean {
+  for (let i = 1; i < competencias.length; i++) {
+    if (somarUmMesCompetencia(competencias[i - 1]!) !== competencias[i]!) {
+      return false;
     }
+  }
+  return true;
+}
+
+function finalizarAcumuladoMensal(
+  meses: PontoMensalSerie[],
+  janela: number,
+): AcumuladoMensalResumo {
+  if (meses.length < janela) {
+    return { acumuladoPct: null, meses };
+  }
+  if (!saoCompetenciasConsecutivas(meses.map((mes) => mes.competencia))) {
+    return { acumuladoPct: null, meses };
   }
   let fator = 1;
   for (const mes of meses) {
     fator *= 1 + mes.variacaoPct / 100;
   }
-  return { acumulado12mPct: (fator - 1) * 100, meses };
+  return { acumuladoPct: (fator - 1) * 100, meses };
+}
+
+/**
+ * Consolida uma série mensal até a competência de referência e calcula o
+ * acumulado composto: ignora pontos futuros, agrupa por competência `YYYY-MM`
+ * mantendo o último valor do mês, ordena cronologicamente e só calcula o
+ * acumulado quando há `quantidadeMeses` competências consecutivas (sem lacunas).
+ * Helper puro compartilhado entre o IGP-M 12m do risco e os indicadores de mercado.
+ */
+export function consolidarAcumuladoMensal(
+  serie: readonly PontoSerieMercado[],
+  competenciaReferencia: string,
+  quantidadeMeses = 12,
+): AcumuladoMensalResumo {
+  const referencia = competenciaReferencia.slice(0, 7);
+  const janela = normalizarQuantidadeMeses(quantidadeMeses);
+  const porCompetencia = new Map<string, number>();
+  const ordenada = [...serie].sort((a, b) => a.data.localeCompare(b.data));
+  for (const ponto of ordenada) {
+    const competencia = ponto.data.slice(0, 7);
+    if (competencia > referencia) continue;
+    if (!Number.isFinite(ponto.valorNum)) continue;
+    porCompetencia.set(competencia, ponto.valorNum);
+  }
+  const competencias = [...porCompetencia.keys()].sort((a, b) =>
+    a.localeCompare(b),
+  );
+  const ultimas = competencias.slice(-janela);
+  const meses: PontoMensalSerie[] = ultimas.map((competencia) => ({
+    competencia,
+    variacaoPct: porCompetencia.get(competencia) ?? 0,
+  }));
+  return finalizarAcumuladoMensal(meses, janela);
+}
+
+/**
+ * Consolida taxa percentual diária (CDI/SELIC): deduplica datas, ignora pontos
+ * futuros/não finitos e fatores diários inválidos (`<= 0`), compõe os fatores
+ * diários de cada competência em variação mensal percentual e só calcula o
+ * acumulado da janela com `quantidadeMeses` meses consecutivos.
+ */
+export function consolidarTaxaDiariaMensal(
+  serie: readonly PontoSerieMercado[],
+  competenciaReferencia: string,
+  quantidadeMeses = 12,
+): AcumuladoMensalResumo {
+  const referencia = competenciaReferencia.slice(0, 7);
+  const janela = normalizarQuantidadeMeses(quantidadeMeses);
+  const porData = new Map<string, number>();
+  const ordenada = [...serie].sort((a, b) => a.data.localeCompare(b.data));
+  for (const ponto of ordenada) {
+    const competencia = ponto.data.slice(0, 7);
+    if (competencia > referencia) continue;
+    if (!Number.isFinite(ponto.valorNum)) continue;
+    if (1 + ponto.valorNum / 100 <= 0) continue;
+    porData.set(ponto.data, ponto.valorNum);
+  }
+  const fatorPorCompetencia = new Map<string, number>();
+  for (const [data, taxaDiariaPct] of porData) {
+    const competencia = data.slice(0, 7);
+    const fator = 1 + taxaDiariaPct / 100;
+    fatorPorCompetencia.set(
+      competencia,
+      (fatorPorCompetencia.get(competencia) ?? 1) * fator,
+    );
+  }
+  const competencias = [...fatorPorCompetencia.keys()].sort((a, b) =>
+    a.localeCompare(b),
+  );
+  const ultimas = competencias.slice(-janela);
+  const meses: PontoMensalSerie[] = ultimas.map((competencia) => ({
+    competencia,
+    variacaoPct: ((fatorPorCompetencia.get(competencia) ?? 1) - 1) * 100,
+  }));
+  return finalizarAcumuladoMensal(meses, janela);
+}
+
+/**
+ * Consolida séries de nível de preço (IBOV/USD_BRL): agrupa o último fechamento
+ * válido (`> 0` e finito) por competência, converte variações entre fechamentos
+ * consecutivos em percentual e só calcula o acumulado quando há `quantidadeMeses`
+ * variações mensais consecutivas (usando o fechamento base do mês anterior à janela).
+ */
+export function consolidarNivelPrecoMensal(
+  serie: readonly PontoSerieMercado[],
+  competenciaReferencia: string,
+  quantidadeMeses = 12,
+): NivelPrecoResumo {
+  const referencia = competenciaReferencia.slice(0, 7);
+  const janela = normalizarQuantidadeMeses(quantidadeMeses);
+  const porData = new Map<string, number>();
+  const ordenada = [...serie].sort((a, b) => a.data.localeCompare(b.data));
+  for (const ponto of ordenada) {
+    const competencia = ponto.data.slice(0, 7);
+    if (competencia > referencia) continue;
+    if (!Number.isFinite(ponto.valorNum) || ponto.valorNum <= 0) continue;
+    porData.set(ponto.data, ponto.valorNum);
+  }
+  const porCompetencia = new Map<string, number>();
+  for (const [data, nivel] of porData) {
+    porCompetencia.set(data.slice(0, 7), nivel);
+  }
+  const competencias = [...porCompetencia.keys()].sort((a, b) =>
+    a.localeCompare(b),
+  );
+  const variacoes: Array<{
+    competencia: string;
+    variacaoPct: number;
+    nivelInicial: number;
+    nivelFinal: number;
+  }> = [];
+  for (let i = 1; i < competencias.length; i++) {
+    const anterior = competencias[i - 1]!;
+    const atual = competencias[i]!;
+    if (somarUmMesCompetencia(anterior) !== atual) continue;
+    const nivelInicial = porCompetencia.get(anterior)!;
+    const nivelFinal = porCompetencia.get(atual)!;
+    variacoes.push({
+      competencia: atual,
+      variacaoPct: (nivelFinal / nivelInicial - 1) * 100,
+      nivelInicial,
+      nivelFinal,
+    });
+  }
+  const ultimas = variacoes.slice(-janela);
+  const meses: PontoMensalSerie[] = ultimas.map(
+    ({ competencia, variacaoPct }) => ({
+      competencia,
+      variacaoPct,
+    }),
+  );
+  if (
+    meses.length < janela ||
+    !saoCompetenciasConsecutivas(meses.map((mes) => mes.competencia))
+  ) {
+    return { meses, acumuladoPct: null, nivelInicial: null, nivelFinal: null };
+  }
+  const nivelInicial = ultimas[0]!.nivelInicial;
+  const nivelFinal = ultimas[ultimas.length - 1]!.nivelFinal;
+  return {
+    meses,
+    acumuladoPct: (nivelFinal / nivelInicial - 1) * 100,
+    nivelInicial,
+    nivelFinal,
+  };
+}
+
+/** Despacha a consolidação conforme a semântica real da série de mercado. */
+export function consolidarSerieMercado(
+  serie: readonly PontoSerieMercado[],
+  competenciaReferencia: string,
+  quantidadeMeses: number,
+  semantica: SemanticaSerieMercado,
+): ConsolidacaoSerieResumo {
+  if (semantica === 'taxa_diaria') {
+    const resumo = consolidarTaxaDiariaMensal(
+      serie,
+      competenciaReferencia,
+      quantidadeMeses,
+    );
+    return { ...resumo, nivelInicial: null, nivelFinal: null };
+  }
+  if (semantica === 'nivel_preco') {
+    return consolidarNivelPrecoMensal(
+      serie,
+      competenciaReferencia,
+      quantidadeMeses,
+    );
+  }
+  const resumo = consolidarAcumuladoMensal(
+    serie,
+    competenciaReferencia,
+    quantidadeMeses,
+  );
+  return { ...resumo, nivelInicial: null, nivelFinal: null };
+}
+
+/**
+ * Consolida o IGP-M mensal nos últimos 12 meses até a competência da data de
+ * referência usando a regra pura compartilhada de consolidação mensal.
+ */
+function calcularIgpm12m(
+  serie: readonly PontoSerieMercado[],
+  dataReferencia: string,
+): Igpm12mResumo {
+  const resumo = consolidarAcumuladoMensal(
+    serie,
+    dataReferencia.slice(0, 7),
+    12,
+  );
+  return { acumulado12mPct: resumo.acumuladoPct, meses: resumo.meses };
 }
 
 function recuarMeses(dataIso: string, meses: number): string {
-  const [ano, mes, dia] = dataIso.split("-").map(Number);
+  const [ano, mes, dia] = dataIso.split('-').map(Number);
   const totalMeses = ano * 12 + (mes - 1) - meses;
   const novoAno = Math.floor(totalMeses / 12);
-  const novoMes = ((totalMeses % 12) + 12) % 12 + 1;
+  const novoMes = (((totalMeses % 12) + 12) % 12) + 1;
   const ultimoDia = new Date(Date.UTC(novoAno, novoMes, 0)).getUTCDate();
   const novoDia = Math.min(dia, ultimoDia);
-  return `${novoAno}-${String(novoMes).padStart(2, "0")}-${String(novoDia).padStart(2, "0")}`;
+  return `${novoAno}-${String(novoMes).padStart(2, '0')}-${String(novoDia).padStart(2, '0')}`;
 }
 
 function diasCorridosEntre(inicio: string, fim: string): number {
-  const [a1, m1, d1] = inicio.split("-").map(Number);
-  const [a2, m2, d2] = fim.split("-").map(Number);
+  const [a1, m1, d1] = inicio.split('-').map(Number);
+  const [a2, m2, d2] = fim.split('-').map(Number);
   const ms1 = Date.UTC(a1, m1 - 1, d1);
   const ms2 = Date.UTC(a2, m2 - 1, d2);
   return Math.max(0, Math.round((ms2 - ms1) / 86_400_000));
@@ -205,7 +411,12 @@ function media(valores: readonly number[]): number {
   return soma / valores.length;
 }
 
-function covarianciaAmostral(xs: readonly number[], ys: readonly number[], mx: number, my: number): number {
+function covarianciaAmostral(
+  xs: readonly number[],
+  ys: readonly number[],
+  mx: number,
+  my: number,
+): number {
   const n = xs.length;
   if (n < 2) return 0;
   let soma = 0;
@@ -223,7 +434,8 @@ function construirRetornosAtivo(
   dataInicio: string,
   dataFim: string,
 ): Map<string, number> {
-  const ehRendaFixa = ativo.classe === "renda_fixa" || ativo.classe === "tesouro_direto";
+  const ehRendaFixa =
+    ativo.classe === 'renda_fixa' || ativo.classe === 'tesouro_direto';
   if (!ehRendaFixa || (serieAtivo && serieAtivo.length >= 2)) {
     if (serieAtivo && serieAtivo.length >= 2) {
       return calcularRetornosDePrecos(serieAtivo, dataInicio, dataFim);
@@ -231,7 +443,7 @@ function construirRetornosAtivo(
   }
 
   const retornos = new Map<string, number>();
-  if (ativo.indexador === "CDI") {
+  if (ativo.indexador === 'CDI') {
     const fator = ativo.taxaContratadaBps / 10_000;
     for (const p of seriesMacro.cdi) {
       if (p.data > dataInicio && p.data <= dataFim) {
@@ -241,11 +453,13 @@ function construirRetornosAtivo(
     return retornos;
   }
 
-  if (ativo.indexador === "SELIC") {
+  if (ativo.indexador === 'SELIC') {
     const taxaBps = ativo.taxaContratadaBps;
     const fator = taxaBps === 0 ? 1 : taxaBps >= 5_000 ? taxaBps / 10_000 : 1;
     const spreadDia =
-      taxaBps > 0 && taxaBps < 5_000 ? Math.pow(1 + taxaBps / 10_000, 1 / 252) - 1 : 0;
+      taxaBps > 0 && taxaBps < 5_000
+        ? Math.pow(1 + taxaBps / 10_000, 1 / 252) - 1
+        : 0;
     for (const p of seriesMacro.selic) {
       if (p.data > dataInicio && p.data <= dataFim) {
         retornos.set(p.data, (p.valorNum / 100) * fator + spreadDia);
@@ -254,7 +468,7 @@ function construirRetornosAtivo(
     return retornos;
   }
 
-  if (ativo.indexador === "PRE") {
+  if (ativo.indexador === 'PRE') {
     const taxaAnual = ativo.taxaContratadaBps / 10_000;
     const rDia = Math.pow(1 + taxaAnual, 1 / 252) - 1;
     for (const dt of datasReferencia) {
@@ -263,7 +477,7 @@ function construirRetornosAtivo(
     return retornos;
   }
 
-  if (ativo.indexador === "IPCA") {
+  if (ativo.indexador === 'IPCA') {
     const spreadAnual = ativo.taxaContratadaBps / 10_000;
     const fatorSpread = Math.pow(1 + spreadAnual, 1 / 252);
     const mapaIpca = new Map<string, number>();
@@ -271,7 +485,8 @@ function construirRetornosAtivo(
       mapaIpca.set(p.data.slice(0, 7), p.valorNum);
     }
     const meses = [...mapaIpca.keys()].sort((a, b) => a.localeCompare(b));
-    const ultimoIpca = meses.length > 0 ? (mapaIpca.get(meses[meses.length - 1]) ?? 0) : 0;
+    const ultimoIpca =
+      meses.length > 0 ? (mapaIpca.get(meses[meses.length - 1]) ?? 0) : 0;
     for (const dt of datasReferencia) {
       const ipcaMes = mapaIpca.get(dt.slice(0, 7)) ?? ultimoIpca;
       const fatorIpca = Math.pow(1 + ipcaMes / 100, 1 / 21);
@@ -283,8 +498,11 @@ function construirRetornosAtivo(
   return retornos;
 }
 
-export function calcularRelatorioRisco(entrada: EntradaRelatorioRisco): RelatorioRiscoCarteira {
-  const mesesJanela = entrada.janela === "6m" ? 6 : entrada.janela === "12m" ? 12 : 24;
+export function calcularRelatorioRisco(
+  entrada: EntradaRelatorioRisco,
+): RelatorioRiscoCarteira {
+  const mesesJanela =
+    entrada.janela === '6m' ? 6 : entrada.janela === '12m' ? 12 : 24;
   const dataInicio = recuarMeses(entrada.dataReferencia, mesesJanela);
   const dataFim = entrada.dataReferencia;
 
@@ -293,7 +511,9 @@ export function calcularRelatorioRisco(entrada: EntradaRelatorioRisco): Relatori
     mapaAtivos.set(a.id, a);
   }
 
-  const posicoesAtivas = entrada.posicoes.filter((p) => p.valorMercadoCents > 0);
+  const posicoesAtivas = entrada.posicoes.filter(
+    (p) => p.valorMercadoCents > 0,
+  );
   let valorTotalCarteiraCents = 0;
   for (const p of posicoesAtivas) {
     valorTotalCarteiraCents += p.valorMercadoCents;
@@ -346,7 +566,9 @@ export function calcularRelatorioRisco(entrada: EntradaRelatorioRisco): Relatori
 
   const amostraDias = datasAlinhadas.length;
   const pesos = posicoesAtivas.map((p) =>
-    valorTotalCarteiraCents > 0 ? p.valorMercadoCents / valorTotalCarteiraCents : 0,
+    valorTotalCarteiraCents > 0
+      ? p.valorMercadoCents / valorTotalCarteiraCents
+      : 0,
   );
 
   // 2. Matriz de covariância e volatilidade
@@ -369,7 +591,9 @@ export function calcularRelatorioRisco(entrada: EntradaRelatorioRisco): Relatori
             mediasAtivos[i],
           )
         : 0;
-    volatilidadesIndividuaisPct.push(Math.sqrt(Math.max(0, varI)) * Math.sqrt(252) * 100);
+    volatilidadesIndividuaisPct.push(
+      Math.sqrt(Math.max(0, varI)) * Math.sqrt(252) * 100,
+    );
 
     for (let j = 0; j < posicoesAtivas.length; j++) {
       const covIJ =
@@ -394,16 +618,23 @@ export function calcularRelatorioRisco(entrada: EntradaRelatorioRisco): Relatori
   }
   const beneficioDiversificacaoPct =
     volMediaPonderada > 0
-      ? Math.max(0, ((volMediaPonderada - volatilidadeAnualizadaPct) / volMediaPonderada) * 100)
+      ? Math.max(
+          0,
+          ((volMediaPonderada - volatilidadeAnualizadaPct) /
+            volMediaPonderada) *
+            100,
+        )
       : 0;
 
-  const riscosPorAtivo: RiscoAtivoDetalhe[] = posicoesAtivas.map((pos, idx) => ({
-    ativoId: pos.ativoId,
-    codigo: pos.codigo,
-    nome: pos.nome,
-    pesoPct: pesos[idx] * 100,
-    volatilidadeAnualizadaPct: volatilidadesIndividuaisPct[idx],
-  }));
+  const riscosPorAtivo: RiscoAtivoDetalhe[] = posicoesAtivas.map(
+    (pos, idx) => ({
+      ativoId: pos.ativoId,
+      codigo: pos.codigo,
+      nome: pos.nome,
+      pesoPct: pesos[idx] * 100,
+      volatilidadeAnualizadaPct: volatilidadesIndividuaisPct[idx],
+    }),
+  );
 
   // 3. Série de retornos diários da carteira
   const retornosCarteira: number[] = [];
@@ -420,10 +651,7 @@ export function calcularRelatorioRisco(entrada: EntradaRelatorioRisco): Relatori
   for (const p of entrada.seriesMacro.cdi) {
     mapaCdi.set(p.data, p.valorNum / 100);
   }
-  const cdiMedioDiario =
-    mapaCdi.size > 0
-      ? media([...mapaCdi.values()])
-      : 0;
+  const cdiMedioDiario = mapaCdi.size > 0 ? media([...mapaCdi.values()]) : 0;
 
   let sharpe: number | null = null;
   let sortino: number | null = null;
@@ -433,26 +661,35 @@ export function calcularRelatorioRisco(entrada: EntradaRelatorioRisco): Relatori
       return retornosCarteira[t] - rCdi;
     });
     const mediaExcesso = media(excessos);
-    const varExcesso = covarianciaAmostral(excessos, excessos, mediaExcesso, mediaExcesso);
+    const varExcesso = covarianciaAmostral(
+      excessos,
+      excessos,
+      mediaExcesso,
+      mediaExcesso,
+    );
     const sigmaExcesso = Math.sqrt(Math.max(0, varExcesso));
-    sharpe = sigmaExcesso > 0 ? (mediaExcesso / sigmaExcesso) * Math.sqrt(252) : null;
+    sharpe =
+      sigmaExcesso > 0 ? (mediaExcesso / sigmaExcesso) * Math.sqrt(252) : null;
 
     let somaDownsideSq = 0;
     for (const e of excessos) {
       if (e < 0) somaDownsideSq += e * e;
     }
     const sigmaDownside = Math.sqrt(somaDownsideSq / excessos.length);
-    sortino = sigmaDownside > 0 ? (mediaExcesso / sigmaDownside) * Math.sqrt(252) : null;
+    sortino =
+      sigmaDownside > 0
+        ? (mediaExcesso / sigmaDownside) * Math.sqrt(252)
+        : null;
   }
 
   // 5. VaR & CVaR
-  let metodoVar: "historico" | "parametrico" | "insuficiente" = "insuficiente";
+  let metodoVar: 'historico' | 'parametrico' | 'insuficiente' = 'insuficiente';
   let varDiario95Pct = 0;
   let varDiario99Pct = 0;
   let cvarDiario95Pct = 0;
 
   if (amostraDias >= 20) {
-    metodoVar = "historico";
+    metodoVar = 'historico';
     const ordenados = [...retornosCarteira].sort((a, b) => a - b);
     const idx95 = Math.max(0, Math.floor(0.05 * ordenados.length) - 1);
     const idx99 = Math.max(0, Math.floor(0.01 * ordenados.length) - 1);
@@ -461,10 +698,13 @@ export function calcularRelatorioRisco(entrada: EntradaRelatorioRisco): Relatori
     const cauda = ordenados.slice(0, idx95 + 1);
     cvarDiario95Pct = Math.max(0, -media(cauda)) * 100;
   } else if (amostraDias >= 10) {
-    metodoVar = "parametrico";
+    metodoVar = 'parametrico';
     const mediaR = media(retornosCarteira);
     const sigmaR = Math.sqrt(
-      Math.max(0, covarianciaAmostral(retornosCarteira, retornosCarteira, mediaR, mediaR)),
+      Math.max(
+        0,
+        covarianciaAmostral(retornosCarteira, retornosCarteira, mediaR, mediaR),
+      ),
     );
     varDiario95Pct = Math.max(0, -(mediaR - 1.64485 * sigmaR)) * 100;
     varDiario99Pct = Math.max(0, -(mediaR - 2.32635 * sigmaR)) * 100;
@@ -472,10 +712,18 @@ export function calcularRelatorioRisco(entrada: EntradaRelatorioRisco): Relatori
   }
 
   const varMensal95Pct = varDiario95Pct * Math.sqrt(21);
-  const varDiario95Cents = Math.round((varDiario95Pct / 100) * valorTotalCarteiraCents);
-  const varDiario99Cents = Math.round((varDiario99Pct / 100) * valorTotalCarteiraCents);
-  const cvarDiario95Cents = Math.round((cvarDiario95Pct / 100) * valorTotalCarteiraCents);
-  const varMensal95Cents = Math.round((varMensal95Pct / 100) * valorTotalCarteiraCents);
+  const varDiario95Cents = Math.round(
+    (varDiario95Pct / 100) * valorTotalCarteiraCents,
+  );
+  const varDiario99Cents = Math.round(
+    (varDiario99Pct / 100) * valorTotalCarteiraCents,
+  );
+  const cvarDiario95Cents = Math.round(
+    (cvarDiario95Pct / 100) * valorTotalCarteiraCents,
+  );
+  const varMensal95Cents = Math.round(
+    (varMensal95Pct / 100) * valorTotalCarteiraCents,
+  );
 
   // 6. Max Drawdown & Dias de Recuperação
   let riqueza = 1;
@@ -515,7 +763,11 @@ export function calcularRelatorioRisco(entrada: EntradaRelatorioRisco): Relatori
   const maxDrawdownPct = maxDrawdown * 100;
 
   // 7. Beta e Correlação vs IBOVESPA
-  const retIbovMap = calcularRetornosDePrecos(entrada.seriesMacro.ibov, dataInicio, dataFim);
+  const retIbovMap = calcularRetornosDePrecos(
+    entrada.seriesMacro.ibov,
+    dataInicio,
+    dataFim,
+  );
   const paresCarteira: number[] = [];
   const paresIbov: number[] = [];
   for (let t = 0; t < datasAlinhadas.length; t++) {
@@ -543,8 +795,12 @@ export function calcularRelatorioRisco(entrada: EntradaRelatorioRisco): Relatori
 
   // 8. Concentração HHI
   let hhiSum = 0;
-  const topConcentrados: Array<{ ativoId: number; codigo: string; nome: string; pesoPct: number }> =
-    [];
+  const topConcentrados: Array<{
+    ativoId: number;
+    codigo: string;
+    nome: string;
+    pesoPct: number;
+  }> = [];
   for (let i = 0; i < posicoesAtivas.length; i++) {
     const pesoPct = pesos[i] * 100;
     hhiSum += pesoPct * pesoPct;
@@ -559,12 +815,12 @@ export function calcularRelatorioRisco(entrada: EntradaRelatorioRisco): Relatori
   }
   topConcentrados.sort((a, b) => b.pesoPct - a.pesoPct);
   const indiceConcentracaoHhi = Math.round(hhiSum);
-  const nivelConcentracaoHhi: "baixo" | "moderado" | "alto" =
+  const nivelConcentracaoHhi: 'baixo' | 'moderado' | 'alto' =
     indiceConcentracaoHhi < 1500
-      ? "baixo"
+      ? 'baixo'
       : indiceConcentracaoHhi <= 2500
-        ? "moderado"
-        : "alto";
+        ? 'moderado'
+        : 'alto';
 
   // 9. Exposição FGC
   const porInstituicao = new Map<string, number>();
@@ -573,7 +829,10 @@ export function calcularRelatorioRisco(entrada: EntradaRelatorioRisco): Relatori
     const ativo = mapaAtivos.get(pos.ativoId);
     if (!ativo || !ativo.cobertoFgc) continue;
     const chave = ativo.emissorCnpj ?? ativo.emissorNome ?? ativo.codigo;
-    porInstituicao.set(chave, (porInstituicao.get(chave) ?? 0) + pos.valorMercadoCents);
+    porInstituicao.set(
+      chave,
+      (porInstituicao.get(chave) ?? 0) + pos.valorMercadoCents,
+    );
     totalCobertoCents += pos.valorMercadoCents;
   }
   const instituicoes: InstituicaoFgcResumo[] = [...porInstituicao.entries()]
@@ -584,7 +843,10 @@ export function calcularRelatorioRisco(entrada: EntradaRelatorioRisco): Relatori
       excedeu: totalCents > LIMITE_FGC_INSTITUICAO_CENTS,
     }))
     .sort((a, b) => b.totalCents - a.totalCents);
-  const excessoGlobalCents = Math.max(0, totalCobertoCents - LIMITE_FGC_GLOBAL_CENTS);
+  const excessoGlobalCents = Math.max(
+    0,
+    totalCobertoCents - LIMITE_FGC_GLOBAL_CENTS,
+  );
   const excedeuGlobal = totalCobertoCents > LIMITE_FGC_GLOBAL_CENTS;
 
   // 10. Reserva de Emergência
@@ -592,35 +854,42 @@ export function calcularRelatorioRisco(entrada: EntradaRelatorioRisco): Relatori
   for (const pos of posicoesAtivas) {
     const ativo = mapaAtivos.get(pos.ativoId);
     if (!ativo) continue;
-    if (ativo.liquidezDias <= 1 && (ativo.indexador === "CDI" || ativo.indexador === "SELIC")) {
+    if (
+      ativo.liquidezDias <= 1 &&
+      (ativo.indexador === 'CDI' || ativo.indexador === 'SELIC')
+    ) {
       totalLiquidoCents += pos.valorMercadoCents;
     }
   }
   const custoVida = Math.max(0, entrada.custoVidaMensalMedioCents);
   const mesesCobertura = custoVida > 0 ? totalLiquidoCents / custoVida : null;
-  const statusReserva: "critico" | "atencao" | "saudavel" =
+  const statusReserva: 'critico' | 'atencao' | 'saudavel' =
     mesesCobertura === null
       ? totalLiquidoCents === 0
-        ? "critico"
-        : "atencao"
+        ? 'critico'
+        : 'atencao'
       : mesesCobertura < 3
-        ? "critico"
+        ? 'critico'
         : mesesCobertura < 6
-          ? "atencao"
-          : "saudavel";
+          ? 'atencao'
+          : 'saudavel';
 
   // 11. Choque de Juros (+100 bps)
   let choqueJurosMais100BpsCents = 0;
   for (const pos of posicoesAtivas) {
     const ativo = mapaAtivos.get(pos.ativoId);
     if (!ativo || !ativo.dataVencimento) continue;
-    if (ativo.indexador !== "PRE" && ativo.indexador !== "IPCA") continue;
-    const anos = diasCorridosEntre(entrada.dataReferencia, ativo.dataVencimento) / 365;
+    if (ativo.indexador !== 'PRE' && ativo.indexador !== 'IPCA') continue;
+    const anos =
+      diasCorridosEntre(entrada.dataReferencia, ativo.dataVencimento) / 365;
     if (anos <= 0) continue;
     const taxaAnual =
-      ativo.taxaContratadaBps / 10_000 + (ativo.indexador === "IPCA" ? 0.045 : 0);
+      ativo.taxaContratadaBps / 10_000 +
+      (ativo.indexador === 'IPCA' ? 0.045 : 0);
     const durationMod = anos / (1 + Math.max(0, taxaAnual));
-    choqueJurosMais100BpsCents += Math.round(-durationMod * 0.01 * pos.valorMercadoCents);
+    choqueJurosMais100BpsCents += Math.round(
+      -durationMod * 0.01 * pos.valorMercadoCents,
+    );
   }
 
   // 12. Série comparativa base 100
@@ -629,7 +898,10 @@ export function calcularRelatorioRisco(entrada: EntradaRelatorioRisco): Relatori
     mapaIpca.set(p.data.slice(0, 7), p.valorNum);
   }
   const mesesIpca = [...mapaIpca.keys()].sort((a, b) => a.localeCompare(b));
-  const ultimoIpca = mesesIpca.length > 0 ? (mapaIpca.get(mesesIpca[mesesIpca.length - 1]) ?? 0) : 0;
+  const ultimoIpca =
+    mesesIpca.length > 0
+      ? (mapaIpca.get(mesesIpca[mesesIpca.length - 1]) ?? 0)
+      : 0;
 
   let baseCarteira = 100;
   let baseCdi = 100;
@@ -655,7 +927,10 @@ export function calcularRelatorioRisco(entrada: EntradaRelatorioRisco): Relatori
     });
   }
 
-  const igpm = calcularIgpm12m(entrada.seriesMacro.igpm, entrada.dataReferencia);
+  const igpm = calcularIgpm12m(
+    entrada.seriesMacro.igpm,
+    entrada.dataReferencia,
+  );
 
   return {
     janela: entrada.janela,

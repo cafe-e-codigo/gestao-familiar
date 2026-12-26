@@ -11,6 +11,12 @@ const ROTULOS_FERRAMENTA: Record<string, string> = {
   criar_lancamento: "Preparando proposta de lançamento",
   pagar_lancamento: "Preparando proposta de pagamento",
   pagar_fatura: "Preparando proposta de pagamento de fatura",
+  buscar_capacidades: "Consultando capacidades do sistema",
+  consultar_carteira_investimentos: "Consultando carteira de investimentos",
+  consultar_risco_carteira: "Analisando risco da carteira",
+  consultar_indicadores_mercado: "Consultando indicadores de mercado",
+  consultar_graficos: "Consultando gráficos financeiros",
+  consultar_extrato_conta: "Consultando extrato da conta",
 };
 
 /** Texto amigável e determinístico para o progresso real recebido do stream. */

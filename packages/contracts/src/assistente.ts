@@ -5,6 +5,7 @@ import { z } from "zod";
 import { centavosSchema, competenciaSchema, dataSchema } from "./common.js";
 import { codigoProblemaSchema, erroCampoSchema } from "./erros.js";
 import { criarLancamentoSchema, tipoLancamentoSchema } from "./lancamentos.js";
+import { janelaRiscoSchema } from "./investimentos.js";
 
 // ─── Radar Financeiro ────────────────────────────────────────────────────────
 
@@ -243,6 +244,50 @@ export const toolConsultarFaturaSchema = z
 
 export const toolConsultarRadarSchema = z.object({}).strict();
 
+export const codigoIndicadorMercadoSchema = z.enum([
+  "IGP_M",
+  "IPCA",
+  "CDI",
+  "SELIC",
+  "IBOV",
+  "USD_BRL",
+]);
+
+export const toolBuscarCapacidadesSchema = z
+  .object({
+    consulta: z.string().trim().min(1, "consulta obrigatória").max(200),
+  })
+  .strict();
+
+export const toolConsultarCarteiraInvestimentosSchema = z.object({}).strict();
+
+export const toolConsultarRiscoCarteiraSchema = z
+  .object({
+    janela: janelaRiscoSchema.optional(),
+  })
+  .strict();
+
+export const toolConsultarIndicadoresMercadoSchema = z
+  .object({
+    codigo: codigoIndicadorMercadoSchema,
+    meses: z.number().int().min(1).max(24).default(12),
+  })
+  .strict();
+
+export const toolConsultarGraficosSchema = z
+  .object({
+    mes: competenciaSchema.optional(),
+    contaId: z.number().int().positive().optional(),
+  })
+  .strict();
+
+export const toolConsultarExtratoContaSchema = z
+  .object({
+    contaId: z.number().int().positive(),
+    mes: competenciaSchema.optional(),
+  })
+  .strict();
+
 export const toolSchemasEntrada = {
   criar_lancamento: toolCriarLancamentoSchema,
   pagar_lancamento: toolPagarLancamentoSchema,
@@ -254,6 +299,12 @@ export const toolSchemasEntrada = {
   listar_cartoes: toolListarCartoesSchema,
   consultar_fatura: toolConsultarFaturaSchema,
   consultar_radar: toolConsultarRadarSchema,
+  buscar_capacidades: toolBuscarCapacidadesSchema,
+  consultar_carteira_investimentos: toolConsultarCarteiraInvestimentosSchema,
+  consultar_risco_carteira: toolConsultarRiscoCarteiraSchema,
+  consultar_indicadores_mercado: toolConsultarIndicadoresMercadoSchema,
+  consultar_graficos: toolConsultarGraficosSchema,
+  consultar_extrato_conta: toolConsultarExtratoContaSchema,
 } as const;
 
 export type NomeToolAssistente = keyof typeof toolSchemasEntrada;

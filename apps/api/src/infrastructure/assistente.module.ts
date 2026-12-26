@@ -1,12 +1,13 @@
 /**
  * AssistenteModule — composition root do Assistente de IA & Radar Financeiro.
  */
-import { Module } from "@nestjs/common";
+import { Module } from '@nestjs/common';
 import {
   AssistenteCasos,
   CartoesCasos,
   CategoriasCasos,
   ContasCasos,
+  InvestimentosCasos,
   LancamentosCasos,
   PORTA_ASSISTENTE,
   PORTA_CARTOES,
@@ -20,7 +21,7 @@ import {
   PORTA_RADAR,
   PORTA_VALIDADOR_TOOL,
   RelatoriosCasos,
-} from "../application/index.js";
+} from '../application/index.js';
 import type {
   AssistenteRepositorio,
   CartaoRepositorio,
@@ -33,30 +34,31 @@ import type {
   ProvedorLLM,
   RadarRepositorio,
   ValidadorTool,
-} from "../application/index.js";
+} from '../application/index.js';
 import {
   AssistenteSegurancaGuard,
   ConfigAssistenteSeguranca,
-} from "../adapters/http/assistente-seguranca.guard.js";
-import { CircuitBreaker } from "../adapters/http/circuit-breaker.js";
-import { AssistenteController } from "../adapters/http/controllers/assistente.controller.js";
-import { carregarConfigProvedorLLM } from "../adapters/http/provedor-llm-config.js";
-import type { ConfigProvedorLLM } from "../adapters/http/provedor-llm-config.js";
-import { ProvedorLLMOpenAIAdapter } from "../adapters/http/provedor-llm-openai.adapter.js";
-import { ValidadorToolZod } from "../adapters/http/validador-tool.js";
+} from '../adapters/http/assistente-seguranca.guard.js';
+import { CircuitBreaker } from '../adapters/http/circuit-breaker.js';
+import { AssistenteController } from '../adapters/http/controllers/assistente.controller.js';
+import { carregarConfigProvedorLLM } from '../adapters/http/provedor-llm-config.js';
+import type { ConfigProvedorLLM } from '../adapters/http/provedor-llm-config.js';
+import { ProvedorLLMOpenAIAdapter } from '../adapters/http/provedor-llm-openai.adapter.js';
+import { ValidadorToolZod } from '../adapters/http/validador-tool.js';
 import {
   AssistenteRepositorioPostgres,
   ExecutorTransacionalPostgres,
   RadarRepositorioPostgres,
-} from "../adapters/persistence/assistente-repositorio.js";
-import { Conexao } from "../adapters/persistence/conexao.js";
-import { AssistenteExpurgoService } from "./assistente-expurgo.service.js";
-import { CoreModule } from "./core.module.js";
+} from '../adapters/persistence/assistente-repositorio.js';
+import { Conexao } from '../adapters/persistence/conexao.js';
+import { AssistenteExpurgoService } from './assistente-expurgo.service.js';
+import { CoreModule } from './core.module.js';
+import { InvestimentosModule } from './investimentos.module.js';
 
-const TOKEN_CONFIG_LLM = Symbol.for("@orcamento-familiar/ConfigProvedorLLM");
+const TOKEN_CONFIG_LLM = Symbol.for('@orcamento-familiar/ConfigProvedorLLM');
 
 @Module({
-  imports: [CoreModule],
+  imports: [CoreModule, InvestimentosModule],
   controllers: [AssistenteController],
   providers: [
     {
@@ -65,7 +67,8 @@ const TOKEN_CONFIG_LLM = Symbol.for("@orcamento-familiar/ConfigProvedorLLM");
     },
     {
       provide: PORTA_EXECUTOR_TRANSACIONAL,
-      useFactory: (conexao: Conexao) => new ExecutorTransacionalPostgres(conexao),
+      useFactory: (conexao: Conexao) =>
+        new ExecutorTransacionalPostgres(conexao),
       inject: [Conexao],
     },
     {
@@ -75,7 +78,8 @@ const TOKEN_CONFIG_LLM = Symbol.for("@orcamento-familiar/ConfigProvedorLLM");
     },
     {
       provide: PORTA_ASSISTENTE,
-      useFactory: (conexao: Conexao) => new AssistenteRepositorioPostgres(conexao),
+      useFactory: (conexao: Conexao) =>
+        new AssistenteRepositorioPostgres(conexao),
       inject: [Conexao],
     },
     {
@@ -110,6 +114,7 @@ const TOKEN_CONFIG_LLM = Symbol.for("@orcamento-familiar/ConfigProvedorLLM");
         categoriasRepo: CategoriaRepositorio,
         cartoesRepo: CartaoRepositorio,
         extratorFatura: ExtratorFatura,
+        investimentos: InvestimentosCasos,
         config: ConfigProvedorLLM,
       ) => {
         const relatorios = new RelatoriosCasos(lancamentosRepo, relogio);
@@ -140,6 +145,7 @@ const TOKEN_CONFIG_LLM = Symbol.for("@orcamento-familiar/ConfigProvedorLLM");
           contas,
           cartoes,
           categorias,
+          investimentos,
           {
             aiEnabled: config.enabled,
             monthlyBudgetCents: config.monthlyBudgetCents,
@@ -158,6 +164,7 @@ const TOKEN_CONFIG_LLM = Symbol.for("@orcamento-familiar/ConfigProvedorLLM");
         PORTA_CATEGORIAS,
         PORTA_CARTOES,
         PORTA_EXTRATOR_FATURA,
+        InvestimentosCasos,
         TOKEN_CONFIG_LLM,
       ],
     },
