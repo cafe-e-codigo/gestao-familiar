@@ -22,7 +22,7 @@ import { UiSkeleton } from "@/components/ui/UiSkeleton";
 /**
  * SPEC-PROD §3-P0-3 / SPEC-UI §4.2-1 — Visão geral:
  *  - 4 cards (G1) + alerta R1a `atrasadosGlobais` DENTRO do card de saldo;
- *  - últimos lançamentos (5) + próximos vencimentos top-3 (D4);
+ *  - últimos lançamentos (5) + próximos vencimentos top-5 (D4);
  *  - `?m=` só escopa os cards (A3); lista nunca recebe competência em P0.
  */
 export function VisaoGeral() {
@@ -108,7 +108,7 @@ export function VisaoGeral() {
     erro: erroProximos,
     carregar: recarregarProximos,
   } = useLancamentos({
-    pageSize: 3,
+    pageSize: 5,
     status: "pendente",
     order: "data_asc",
     contaId: contaIdSelecionada,
@@ -280,7 +280,7 @@ export function VisaoGeral() {
           <SectionTitle eyebrow="A vencer" titulo="Próximos vencimentos" />
 
           {carregandoProximos ? (
-            <UiSkeleton linhas={3} />
+            <UiSkeleton linhas={5} />
           ) : erroProximos ? (
             <ErroEstado
               falha={erroProximos}
@@ -294,12 +294,12 @@ export function VisaoGeral() {
               {proximos.map((item) => (
                 <li
                   key={item.id}
-                  className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-zinc-200 py-3 last:border-0 sm:flex-nowrap"
+                  className="flex min-h-14 items-center justify-between gap-2 border-b border-zinc-200 py-3 last:border-0 sm:gap-3"
                 >
-                  <span className="nb-chip order-1 shrink-0 rounded-lg bg-amber-100 px-2 py-1 font-mono-num text-[11px] font-bold">
+                  <span className="nb-chip shrink-0 rounded-lg bg-amber-100 px-2 py-1 font-mono-num text-[11px] font-bold">
                     Venc. {formatarBR(item.dataVencimento ?? item.data)}
                   </span>
-                  <div className="order-3 min-w-0 basis-full sm:order-2 sm:basis-auto sm:flex-1">
+                  <div className="min-w-0 flex-1">
                     <p className="truncate text-xs font-bold">{item.descricao}</p>
                     <p className="mt-0.5 truncate text-[10px] font-medium text-zinc-600">
                       {item.conta?.nome}
@@ -314,7 +314,7 @@ export function VisaoGeral() {
                   <MoneyValue
                     centavos={item.valorCents}
                     tipo={item.tipo === "transferencia" ? "neutro" : item.tipo}
-                    className="order-2 shrink-0 text-xs font-bold sm:order-3"
+                    className="shrink-0 text-xs font-bold"
                   />
                 </li>
               ))}
