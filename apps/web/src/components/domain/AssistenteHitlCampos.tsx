@@ -127,18 +127,21 @@ function CamposCriarLancamento({
         </UiField>
 
         <UiField
-          id={campoId("data")}
-          label="Data do lançamento"
-          erro={erros.data}
-          erroId={erroId("data")}
+          id={campoId("vencimento")}
+          label="Data de vencimento"
+          erro={erros.dataVencimento}
+          erroId={erroId("vencimento")}
         >
           <UiInput
-            id={campoId("data")}
-            value={valor.data}
-            onChange={(v) => onChange({ ...valor, data: String(v) })}
+            id={campoId("vencimento")}
+            value={valor.dataVencimento}
+            onChange={(v) => {
+              const dataVencimento = String(v);
+              onChange({ ...valor, dataVencimento, data: dataVencimento });
+            }}
             type="date"
-            erro={erros.data}
-            erroId={erroId("data")}
+            erro={erros.dataVencimento}
+            erroId={erroId("vencimento")}
           />
         </UiField>
       </div>
@@ -212,23 +215,6 @@ function CamposCriarLancamento({
 
       {modo === "completo" && (
         <div className="space-y-3 rounded-lg border-2 border-dashed border-zinc-400 bg-[#faf7f0] p-3">
-          <UiField
-            id={campoId("vencimento")}
-            label="Data de vencimento"
-            opcional
-            erro={erros.dataVencimento}
-            erroId={erroId("vencimento")}
-          >
-            <UiInput
-              id={campoId("vencimento")}
-              value={valor.dataVencimento}
-              onChange={(v) => onChange({ ...valor, dataVencimento: String(v) })}
-              type="date"
-              erro={erros.dataVencimento}
-              erroId={erroId("vencimento")}
-            />
-          </UiField>
-
           <UiField
             id={campoId("repeticao")}
             label="Repetição"

@@ -101,13 +101,14 @@ export function criarRascunhoHitl(
       ? (snapshot.repeticao as RepeticaoLancamento)
       : "unico";
     const modo = snapshot.modoValorParcelado === "parcela" ? "parcela" : "total";
+    const dataVencimento = lerTexto(snapshot.dataVencimento) || lerTexto(snapshot.data);
     return {
       acao: "criar_lancamento",
       tipo,
       descricao: lerTexto(snapshot.descricao),
       valorCents: lerInteiro(snapshot.valorCents),
-      data: lerTexto(snapshot.data),
-      dataVencimento: lerTexto(snapshot.dataVencimento),
+      data: dataVencimento,
+      dataVencimento,
       contaId: lerPositivo(snapshot.contaId),
       categoriaId: lerPositivo(snapshot.categoriaId),
       contaDestinoId: lerPositivo(snapshot.contaDestinoId),
@@ -147,10 +148,8 @@ function validarCriarLancamento(rascunho: RascunhoCriarLancamento): ResultadoVal
     erros.valorCents = "O valor deve ser maior que zero.";
   }
 
-  if (!ehDataValida(rascunho.data)) {
-    erros.data = "Informe uma data válida (AAAA-MM-DD).";
-  }
-  if (rascunho.dataVencimento && !ehDataValida(rascunho.dataVencimento)) {
+  const dataVencimento = rascunho.dataVencimento;
+  if (!ehDataValida(dataVencimento)) {
     erros.dataVencimento = "Informe uma data de vencimento válida (AAAA-MM-DD).";
   }
 
@@ -189,14 +188,14 @@ function validarCriarLancamento(rascunho: RascunhoCriarLancamento): ResultadoVal
     tipo: rascunho.tipo,
     descricao,
     valorCents: rascunho.valorCents,
-    data: rascunho.data,
+    data: dataVencimento,
+    dataVencimento,
     contaId: rascunho.contaId,
     categoriaId: rascunho.categoriaId,
     contaDestinoId: rascunho.tipo === "transferencia" ? rascunho.contaDestinoId : null,
     repeticao: rascunho.repeticao,
   };
 
-  if (rascunho.dataVencimento) payload.dataVencimento = rascunho.dataVencimento;
   if (rascunho.jaPago) payload.jaPago = true;
 
   if (rascunho.repeticao !== "unico") {
