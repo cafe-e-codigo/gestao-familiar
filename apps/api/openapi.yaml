@@ -4652,6 +4652,38 @@ paths:
                         - ipcaBase100
                         - ibovBase100
                       additionalProperties: false
+                  igpm:
+                    type: object
+                    properties:
+                      acumulado12mPct:
+                        description: acumulado composto do IGP-M nos últimos 12 meses (%) ou null se
+                          houver menos de 12 meses
+                        type:
+                          - number
+                          - "null"
+                      meses:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            competencia:
+                              type: string
+                              pattern: ^(20\d{2})-(0[1-9]|1[0-2])$
+                              description: competência mensal do IGP-M (AAAA-MM)
+                            variacaoPct:
+                              type: number
+                              description: variação percentual do IGP-M no mês
+                          required:
+                            - competencia
+                            - variacaoPct
+                          additionalProperties: false
+                        description: variações mensais do IGP-M dos últimos 12 meses, do mais antigo ao
+                          mais recente
+                    required:
+                      - acumulado12mPct
+                      - meses
+                    additionalProperties: false
+                    description: IGP-M dos últimos 12 meses e acumulado composto
                 required:
                   - janela
                   - dataReferencia
@@ -4682,6 +4714,7 @@ paths:
                   - choqueJurosMais100BpsCents
                   - riscosPorAtivo
                   - serieComparativa
+                  - igpm
                 additionalProperties: false
         "400":
           $ref: "#/components/responses/Problem400"
@@ -8912,6 +8945,38 @@ components:
               - ipcaBase100
               - ibovBase100
             additionalProperties: false
+        igpm:
+          type: object
+          properties:
+            acumulado12mPct:
+              description: acumulado composto do IGP-M nos últimos 12 meses (%) ou null se
+                houver menos de 12 meses
+              type:
+                - number
+                - "null"
+            meses:
+              type: array
+              items:
+                type: object
+                properties:
+                  competencia:
+                    type: string
+                    pattern: ^(20\d{2})-(0[1-9]|1[0-2])$
+                    description: competência mensal do IGP-M (AAAA-MM)
+                  variacaoPct:
+                    type: number
+                    description: variação percentual do IGP-M no mês
+                required:
+                  - competencia
+                  - variacaoPct
+                additionalProperties: false
+              description: variações mensais do IGP-M dos últimos 12 meses, do mais antigo ao
+                mais recente
+          required:
+            - acumulado12mPct
+            - meses
+          additionalProperties: false
+          description: IGP-M dos últimos 12 meses e acumulado composto
       required:
         - janela
         - dataReferencia
@@ -8942,6 +9007,7 @@ components:
         - choqueJurosMais100BpsCents
         - riscosPorAtivo
         - serieComparativa
+        - igpm
       additionalProperties: false
     ResultadoSincronizacao:
       $schema: https://json-schema.org/draft/2020-12/schema

@@ -20,6 +20,7 @@ import {
   parsearYahooChart,
   resolverSimboloYahoo,
 } from "../src/adapters/http/mercado/cotacoes-mercado.adapter.js";
+import type { CotacoesMercadoAdapter } from "../src/adapters/http/mercado/cotacoes-mercado.adapter.js";
 import { ProvedorMercadoCompostoAdapter } from "../src/adapters/http/mercado/provedor-mercado-composto.adapter.js";
 import { parsearCsvTesouroDireto } from "../src/adapters/http/mercado/tesouro-direto.adapter.js";
 import { Conexao } from "../src/adapters/persistence/conexao.js";
@@ -197,10 +198,12 @@ describe("Carteira de Investimentos — integração HTTP + PostgreSQL + Market 
       janela: string;
       valorTotalCarteiraCents: number;
       indiceConcentracaoHhi: number;
+      igpm: { acumulado12mPct: number | null; meses: unknown[] };
     };
     expect(risco.janela).toBe("12m");
     expect(risco.valorTotalCarteiraCents).toBe(400_000);
     expect(risco.indiceConcentracaoHhi).toBe(10_000);
+    expect(risco.igpm).toEqual({ acumulado12mPct: null, meses: [] });
 
     // 10. Excluir operação e ativo
     const delOp = await fetch(`${baseUrl}/api/investimentos/operacoes/${op.id}`, {
@@ -233,6 +236,7 @@ describe("Carteira de Investimentos — integração HTTP + PostgreSQL + Market 
               cdi: [{ data: "2026-06-12", valorNum: 0.055 }],
               selic: [{ data: "2026-06-12", valorNum: 0.055 }],
               ipca: [{ data: "2026-05-01", valorNum: 0.42 }],
+              igpm: [{ data: "2026-05-01", valorNum: 0.35 }],
               ibov: [{ data: "2026-06-12", valorNum: 128500 }],
               usdBrl: [{ data: "2026-06-12", valorNum: 5.42 }],
             },
@@ -262,6 +266,7 @@ describe("Carteira de Investimentos — integração HTTP + PostgreSQL + Market 
       const resultado = await casos.sincronizarDadosMercado(ator);
       expect(resultado.ativosAtualizados).toBe(1);
       expect(resultado.seriesAtualizadas).toContain("CDI");
+      expect(resultado.seriesAtualizadas).toContain("IGP_M");
       expect(resultado.seriesAtualizadas).toContain("IBOV");
       expect(resultado.seriesAtualizadas).toContain("VALE3");
       expect(resultado.avisos).toEqual(["Aviso de teste"]);
@@ -271,6 +276,35 @@ describe("Carteira de Investimentos — integração HTTP + PostgreSQL + Market 
 
       const serieCdi = await seriesRepo.buscarSerie("CDI", "2026-06-01", "2026-06-30");
       expect(serieCdi).toEqual([{ data: "2026-06-12", valorNum: 0.055 }]);
+      const serieIgpm = await seriesRepo.buscarSerie("IGP_M", "2026-05-01", "2026-05-31");
+      expect(serieIgpm).toEqual([{ data: "2026-05-01", valorNum: 0.35 }]);
+
+      const relatorio = await casos.calcularRelatorioRisco(ator, "12m");
+      expect(relatorio.igpm.meses).toEqual([{ competencia: "2026-05", variacaoPct: 0.35 }]);
+      expect(relatorio.igpm.acumulado12mPct).toBeNull();
+
+      // Janela de 6 meses não encurta o IGP-M: deve permanecer com 12 meses.
+      const igpm12m = Array.from({ length: 12 }, (_, i) => {
+        const total = 2025 * 12 + 6 + i;
+        const ano = Math.floor(total / 12);
+        const mes = (total % 12) + 1;
+        return {
+          data: `${ano}-${String(mes).padStart(2, "0")}-01`,
+          valorNum: 0.5,
+        };
+      });
+      await seriesRepo.salvarPontos(
+        "bcb",
+        "IGP_M",
+        igpm12m,
+        "2026-06-16T12:00:00.000Z",
+      );
+      const relatorio6m = await casos.calcularRelatorioRisco(ator, "6m");
+      expect(relatorio6m.janela).toBe("6m");
+      expect(relatorio6m.igpm.meses).toHaveLength(12);
+      expect(relatorio6m.igpm.meses[0]?.competencia).toBe("2025-07");
+      expect(relatorio6m.igpm.meses[11]?.competencia).toBe("2026-06");
+      expect(relatorio6m.igpm.acumulado12mPct).not.toBeNull();
     } finally {
       await conexao.fechar();
     }
@@ -355,4 +389,76 @@ describe("Carteira de Investimentos — integração HTTP + PostgreSQL + Market 
     expect(coleta.seriesMacro.cdi).toEqual([]);
     expect(coleta.avisos.length).toBeGreaterThan(0);
   });
+  it("adaptador BCB SGS busca IGP-M mensal na série 189", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => [
+        { data: "01/07/2026", valor: "0.45" },
+        { data: "01/06/2026", valor: "0.31" },
+      ],
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const bcb = new BcbSgsOlindaAdapter(new CircuitBreaker(), new CircuitBreaker());
+      const pontos = await bcb.buscarIgpmMensal("2026-06-01", "2026-07-31");
+      expect(pontos).toEqual([
+        { data: "2026-06-01", valorNum: 0.31 },
+        { data: "2026-07-01", valorNum: 0.45 },
+      ]);
+      const url = String(fetchMock.mock.calls[0]?.[0]);
+      expect(url).toContain("bcdata.sgs.189/dados");
+      expect(url).toContain("dataInicial=01/06/2026");
+      expect(url).toContain("dataFinal=31/07/2026");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("ProvedorMercadoCompostoAdapter retorna IGP-M e registra aviso em falha da série", async () => {
+    const igpm = [{ data: "2026-06-01", valorNum: 0.31 }];
+    const pontoMacro = [{ data: "2026-06-01", valorNum: 0.05 }];
+    const bcbBase = {
+      buscarCdi: vi.fn().mockResolvedValue(pontoMacro),
+      buscarSelicDiaria: vi.fn().mockResolvedValue(pontoMacro),
+      buscarIpcaMensal: vi.fn().mockResolvedValue(pontoMacro),
+      buscarIgpmMensal: vi.fn().mockResolvedValue(igpm),
+      buscarPtax: vi.fn().mockResolvedValue([{ data: "2026-06-01", valorNum: 5.4 }]),
+    };
+    const cotacoes = {
+      buscarYahoo: vi.fn().mockResolvedValue({
+        precoCentavos: null,
+        cotacaoAtualizadaEm: null,
+        historico: [],
+      }),
+    };
+
+    const composto = new ProvedorMercadoCompostoAdapter({
+      bcb: bcbBase as unknown as BcbSgsOlindaAdapter,
+      cotacoes: cotacoes as unknown as CotacoesMercadoAdapter,
+    });
+    const coleta = await composto.coletarDados({
+      ativos: [],
+      dataInicio: "2026-06-01",
+      dataFim: "2026-06-30",
+    });
+    expect(coleta.seriesMacro.igpm).toEqual(igpm);
+    expect(coleta.avisos).toEqual([]);
+
+    const bcbFalha = {
+      ...bcbBase,
+      buscarIgpmMensal: vi.fn().mockRejectedValue(new Error("boom")),
+    };
+    const compostoFalha = new ProvedorMercadoCompostoAdapter({
+      bcb: bcbFalha as unknown as BcbSgsOlindaAdapter,
+      cotacoes: cotacoes as unknown as CotacoesMercadoAdapter,
+    });
+    const coletaFalha = await compostoFalha.coletarDados({
+      ativos: [],
+      dataInicio: "2026-06-01",
+      dataFim: "2026-06-30",
+    });
+    expect(coletaFalha.seriesMacro.igpm).toEqual([]);
+    expect(coletaFalha.avisos).toContain("BCB SGS IGP-M indisponível: boom");
+  });
+
 });

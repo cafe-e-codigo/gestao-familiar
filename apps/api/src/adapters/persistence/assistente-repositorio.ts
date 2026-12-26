@@ -2,6 +2,7 @@
  * Implementações PostgreSQL das portas do Radar Financeiro, Assistente de IA
  * e ExecutorTransacional (via AsyncLocalStorage em Conexao).
  */
+import { calcularDataFechamento } from "../../application/index.js";
 import type {
   AcaoPropostaHitl,
   AssistenteRepositorio,
@@ -20,19 +21,16 @@ import type {
   TipoLancamento,
 } from "../../application/index.js";
 import type { Conexao } from "./conexao.js";
-import { EXPR_DATA_EFETIVA } from "./repositorios.js";
+import {
+  competenciaUltimaFechada,
+  EXPR_DATA_EFETIVA,
+  somarUmMes,
+} from "./repositorios.js";
 
 function somarDiasIso(dataIso: string, dias: number): string {
   const [ano, mes, dia] = dataIso.split("-").map(Number);
   const data = new Date(Date.UTC(ano!, mes! - 1, dia! + dias));
   return data.toISOString().slice(0, 10);
-}
-
-function calcularDataFechamento(competencia: string, diaFechamento: number): string {
-  const [ano, mes] = competencia.split("-").map(Number);
-  const ultimoDiaMes = new Date(Date.UTC(ano!, mes!, 0)).getUTCDate();
-  const dia = Math.min(Math.max(1, diaFechamento), ultimoDiaMes);
-  return `${competencia}-${String(dia).padStart(2, "0")}`;
 }
 
 function mapearConversa(row: {
@@ -157,8 +155,15 @@ export class RadarRepositorioPostgres implements RadarRepositorio {
       categoria_nome: string;
     };
 
-    const [atrasadosRes, vencendoRes, faturasRes, cartoesSemImpRes, contasSemImpRes] =
-      await Promise.all([
+    const [
+      atrasadosRes,
+      vencendoRes,
+      faturasRes,
+      cartoesRes,
+      importacoesCartaoRes,
+      vencimentosCartaoRes,
+      contasSemImpRes,
+    ] = await Promise.all([
         this.conexao.query<RowLanc>(
           `${cteEfetivos}
            SELECT id, tipo, descricao, valor_centavos, data_efetiva,
@@ -212,19 +217,64 @@ export class RadarRepositorioPostgres implements RadarRepositorio {
           id: string | number;
           nome: string;
           dia_fechamento: string | number;
+          pend_comp: string | null;
+          ult_paga_comp: string | null;
         }>(
-          `SELECT c.id, c.nome, c.dia_fechamento
-             FROM cartao c
-            WHERE c.usuario_id = $1
-              AND NOT EXISTS (
-                SELECT 1
-                  FROM importacao i
-                 WHERE i.usuario_id = $1
-                   AND i.cartao_id = c.id
-                   AND i.competencia = $2
-              )
-            ORDER BY c.nome ASC`,
-          [ownerId, competenciaAtual],
+          `SELECT ct.id,
+                  ct.nome,
+                  ct.dia_fechamento,
+                  pend.fatura_competencia AS pend_comp,
+                  ult_paga.fatura_competencia AS ult_paga_comp
+             FROM cartao ct
+             LEFT JOIN LATERAL (
+               SELECT l.fatura_competencia
+                 FROM lancamento l
+                WHERE l.cartao_id = ct.id AND l.usuario_id = ct.usuario_id
+                  AND l.fatura_competencia IS NOT NULL
+                GROUP BY l.fatura_competencia
+                HAVING COUNT(*) FILTER (WHERE l.pago_em IS NULL) > 0
+                ORDER BY l.fatura_competencia ASC
+                LIMIT 1
+             ) pend ON true
+             LEFT JOIN LATERAL (
+               SELECT l.fatura_competencia
+                 FROM lancamento l
+                WHERE l.cartao_id = ct.id AND l.usuario_id = ct.usuario_id
+                  AND l.fatura_competencia IS NOT NULL
+                GROUP BY l.fatura_competencia
+                HAVING BOOL_AND(l.pago_em IS NOT NULL)
+                ORDER BY l.fatura_competencia DESC NULLS LAST
+                LIMIT 1
+             ) ult_paga ON true
+            WHERE ct.usuario_id = $1
+            ORDER BY ct.nome ASC`,
+          [ownerId],
+        ),
+        this.conexao.query<{
+          cartao_id: string | number;
+          competencia: string;
+        }>(
+          `SELECT DISTINCT cartao_id, competencia
+             FROM importacao
+            WHERE usuario_id = $1
+              AND cartao_id IS NOT NULL
+              AND competencia IS NOT NULL`,
+          [ownerId],
+        ),
+        this.conexao.query<{
+          cartao_id: string | number;
+          fatura_competencia: string;
+          data_vencimento: string | null;
+        }>(
+          `SELECT cartao_id,
+                  fatura_competencia,
+                  MAX(fatura_vencimento) AS data_vencimento
+             FROM lancamento
+            WHERE usuario_id = $1
+              AND cartao_id IS NOT NULL
+              AND fatura_competencia IS NOT NULL
+            GROUP BY cartao_id, fatura_competencia`,
+          [ownerId],
         ),
         this.conexao.query<{
           id: string | number;
@@ -271,6 +321,7 @@ export class RadarRepositorioPostgres implements RadarRepositorio {
       const dataFechamento = calcularDataFechamento(
         f.competencia,
         Number(f.dia_fechamento),
+        f.data_vencimento,
       );
       if (dataFechamento <= hoje) {
         faturasFechadasNaoPagas.push({
@@ -285,18 +336,50 @@ export class RadarRepositorioPostgres implements RadarRepositorio {
       }
     }
 
+    const importacoesCartao = new Set(
+      importacoesCartaoRes.rows.map(
+        (r) => `${Number(r.cartao_id)}|${r.competencia}`,
+      ),
+    );
+    const vencimentoPorCartaoComp = new Map(
+      vencimentosCartaoRes.rows.map((r) => [
+        `${Number(r.cartao_id)}|${r.fatura_competencia}`,
+        r.data_vencimento,
+      ]),
+    );
+
     const importacoesFaltantes: RadarImportacaoFaltante[] = [];
-    for (const c of cartoesSemImpRes.rows) {
+    for (const c of cartoesRes.rows) {
+      const cartaoId = Number(c.id);
+      const diaFechamento = Number(c.dia_fechamento);
+      // Fatura pendente mais antiga quando existe; sem pendência, a importação
+      // esperada é a última competência já fechada, avançando para o mês
+      // seguinte à última fatura paga somente quando isso for posterior.
+      let competenciaEsperada = competenciaUltimaFechada(hoje, diaFechamento);
+      if (c.pend_comp !== null) {
+        competenciaEsperada = c.pend_comp;
+      } else if (c.ult_paga_comp !== null) {
+        const proxima = somarUmMes(c.ult_paga_comp);
+        if (proxima > competenciaEsperada) {
+          competenciaEsperada = proxima;
+        }
+      }
+
+      const chave = `${cartaoId}|${competenciaEsperada}`;
+      if (importacoesCartao.has(chave)) continue;
+
+      const dataVencimento = vencimentoPorCartaoComp.get(chave) ?? null;
       const dataFechamento = calcularDataFechamento(
-        competenciaAtual,
-        Number(c.dia_fechamento),
+        competenciaEsperada,
+        diaFechamento,
+        dataVencimento,
       );
       if (dataFechamento <= hoje) {
         importacoesFaltantes.push({
           origemTipo: "cartao",
-          origemId: Number(c.id),
+          origemId: cartaoId,
           origemNome: c.nome,
-          competencia: competenciaAtual,
+          competencia: competenciaEsperada,
         });
       }
     }

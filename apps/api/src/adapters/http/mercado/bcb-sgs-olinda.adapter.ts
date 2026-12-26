@@ -139,6 +139,11 @@ export class BcbSgsOlindaAdapter {
     return this.buscarSerieSgs(433, dataInicio, dataFim);
   }
 
+  /** IGP-M mensal (variação % do mês) — BCB SGS série 189. */
+  async buscarIgpmMensal(dataInicio: string, dataFim: string): Promise<PontoSerieMercado[]> {
+    return this.buscarSerieSgs(189, dataInicio, dataFim);
+  }
+
   async buscarPtax(dataInicio: string, dataFim: string): Promise<PontoSerieMercado[]> {
     this.breakerOlinda.antesDeExecutar();
     const url =

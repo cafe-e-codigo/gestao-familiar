@@ -1677,7 +1677,7 @@ interface RowItemFatura extends RowLancamentoLista {
   cartao_final: string | null;
 }
 
-function somarUmMes(comp: string): string {
+export function somarUmMes(comp: string): string {
   const [anoStr, mesStr] = comp.split("-");
   const ano = Number(anoStr);
   const mes = Number(mesStr);
@@ -1686,10 +1686,29 @@ function somarUmMes(comp: string): string {
     : `${String(ano).padStart(4, "0")}-${String(mes + 1).padStart(2, "0")}`;
 }
 
-function competenciaCalendario(hoje: string, diaFechamento: number): string {
+function subtrairUmMes(comp: string): string {
+  const [anoStr, mesStr] = comp.split("-");
+  const ano = Number(anoStr);
+  const mes = Number(mesStr);
+  return mes === 1
+    ? `${String(ano - 1).padStart(4, "0")}-12`
+    : `${String(ano).padStart(4, "0")}-${String(mes - 1).padStart(2, "0")}`;
+}
+
+export function competenciaCalendario(hoje: string, diaFechamento: number): string {
   const compAtual = hoje.slice(0, 7);
   const diaHoje = Number(hoje.slice(8, 10));
   return diaHoje > diaFechamento ? somarUmMes(compAtual) : compAtual;
+}
+
+/**
+ * Última competência de fatura já fechada: o mês atual quando hoje já alcançou
+ * o dia de fechamento (`diaHoje >= diaFechamento`), senão o mês anterior.
+ */
+export function competenciaUltimaFechada(hoje: string, diaFechamento: number): string {
+  const compAtual = hoje.slice(0, 7);
+  const diaHoje = Number(hoje.slice(8, 10));
+  return diaHoje >= diaFechamento ? compAtual : subtrairUmMes(compAtual);
 }
 
 const SQL_CARTAO_BASE = `

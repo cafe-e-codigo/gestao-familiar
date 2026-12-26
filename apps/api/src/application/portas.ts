@@ -830,6 +830,7 @@ export interface ResultadoColetaMercado {
     cdi: PontoSerieMercado[];
     selic: PontoSerieMercado[];
     ipca: PontoSerieMercado[];
+    igpm: PontoSerieMercado[];
     ibov: PontoSerieMercado[];
     usdBrl: PontoSerieMercado[];
   };

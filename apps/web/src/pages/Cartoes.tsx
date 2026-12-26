@@ -505,12 +505,12 @@ export function Cartoes() {
                     key={item.id}
                     className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 py-3 last:border-0"
                   >
-                    <div className="min-w-0 flex-1">
-                      <p className="flex flex-wrap items-center gap-1.5 text-sm font-bold">
-                        <span className="truncate">{item.descricao}</span>
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <p className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm font-bold leading-snug">
+                        <span className="min-w-0 max-w-full break-words">{item.descricao}</span>
                         {item.parcelaAtual && item.parcelaTotal && (
                           <span
-                            className={`inline-flex items-center rounded-md border border-zinc-900/50 px-1.5 py-0.5 text-[10px] font-bold ${
+                            className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-md border border-zinc-900/50 px-1.5 py-0.5 text-[10px] font-bold leading-tight ${
                               item.parcelaAtual === item.parcelaTotal
                                 ? "bg-[#a7f3d0] text-emerald-950"
                                 : "bg-[#e9d5ff] text-purple-950"
@@ -523,18 +523,20 @@ export function Cartoes() {
                           </span>
                         )}
                       </p>
-                      <p className="text-[11px] text-zinc-600">
-                        {item.categoria.nome} · {formatarBR(item.data)}
+                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1.5 text-[11px] leading-snug text-zinc-600">
+                        <span className="min-w-0">
+                          {item.categoria.nome} · {formatarBR(item.data)}
+                        </span>
                         {(item.cartaoTipo || item.cartaoFinal) && (
-                          <span className="ml-1.5 inline-block rounded border border-zinc-900/40 bg-[#faf7f0] px-1.5 py-0.2 font-semibold text-zinc-800">
+                          <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded border border-zinc-900/40 bg-[#faf7f0] px-1.5 py-0.5 font-semibold text-zinc-800">
                             {[item.cartaoTipo, item.cartaoFinal ? `••${item.cartaoFinal}` : null]
                               .filter(Boolean)
                               .join(" · ")}
                           </span>
                         )}
-                      </p>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-3">
+                    <div className="flex shrink-0 flex-wrap items-center gap-3">
                       <StatusBadge status={item.status} />
                       <MoneyValue centavos={item.valorCents} tipo="saida" className="text-sm font-bold" />
                     </div>

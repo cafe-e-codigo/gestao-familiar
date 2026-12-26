@@ -188,7 +188,7 @@ export function AssistenteRadar({
               {radar.faturasFechadasNaoPagas.length > 0 && (
                 <div className="space-y-1">
                   <p className="text-[11px] font-bold uppercase tracking-wide text-purple-900">
-                    Faturas fechadas ({radar.faturasFechadasNaoPagas.length})
+                    Faturas fechadas não pagas ({radar.faturasFechadasNaoPagas.length})
                   </p>
                   {radar.faturasFechadasNaoPagas.map((fatura) => (
                     <div

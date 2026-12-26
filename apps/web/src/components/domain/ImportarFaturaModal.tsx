@@ -489,24 +489,24 @@ export function ImportarFaturaModal({
                     ariaLabel={`Incluir ${linha.descricao}`}
                     onChange={(v) => atualizarLinha(linha.chaveDedup, { incluir: v })}
                   />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate font-bold">
-                      {linha.descricao}
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <p className="flex flex-wrap items-center gap-x-2 gap-y-1.5 font-bold leading-snug">
+                      <span className="min-w-0 max-w-full break-words">{linha.descricao}</span>
                       {linha.atualizavel ? (
-                        <span className="ml-1 rounded bg-[#bae6fd] px-1.5 py-0.5 text-[10px] font-bold text-sky-950">
+                        <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-[#bae6fd] px-1.5 py-0.5 text-[10px] font-bold leading-tight text-sky-950">
                           Atualizar dados
                         </span>
                       ) : linha.duplicado ? (
-                        <span className="ml-1 rounded bg-amber-200 px-1.5 py-0.5 text-[10px] font-bold text-amber-950">
+                        <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-amber-200 px-1.5 py-0.5 text-[10px] font-bold leading-tight text-amber-950">
                           Já importado
                         </span>
                       ) : null}
                     </p>
-                    <p className="text-[11px] text-zinc-600">
-                      {formatarBR(linha.data)}
+                    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1.5 text-[11px] leading-snug text-zinc-600">
+                      <span className="min-w-0">{formatarBR(linha.data)}</span>
                       {linha.parcelaAtual && linha.parcelaTotal && (
                         <span
-                          className={`ml-1 inline-flex items-center rounded border border-zinc-900/40 px-1.5 py-0.2 text-[10px] font-bold ${
+                          className={`inline-flex shrink-0 items-center whitespace-nowrap rounded border border-zinc-900/40 px-1.5 py-0.5 text-[10px] font-bold leading-tight ${
                             linha.parcelaAtual === linha.parcelaTotal
                               ? "bg-[#a7f3d0] text-emerald-950"
                               : "bg-[#e9d5ff] text-purple-950"
@@ -519,13 +519,13 @@ export function ImportarFaturaModal({
                         </span>
                       )}
                       {(linha.cartaoTipo || linha.cartaoFinal) && (
-                        <span className="ml-1 inline-block rounded border border-zinc-900/40 bg-[#faf7f0] px-1.5 py-0.2 font-semibold text-zinc-800">
+                        <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded border border-zinc-900/40 bg-[#faf7f0] px-1.5 py-0.5 font-semibold text-zinc-800">
                           {[linha.cartaoTipo, linha.cartaoFinal ? `••${linha.cartaoFinal}` : null]
                             .filter(Boolean)
                             .join(" · ")}
                         </span>
                       )}
-                    </p>
+                    </div>
                   </div>
                   <div className="w-full sm:w-44">
                     <UiSelect

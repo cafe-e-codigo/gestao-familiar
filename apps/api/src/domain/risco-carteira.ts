@@ -20,8 +20,19 @@ export interface SeriesMacroRisco {
   cdi: readonly PontoSerieMercado[];
   selic: readonly PontoSerieMercado[];
   ipca: readonly PontoSerieMercado[];
+  igpm: readonly PontoSerieMercado[];
   ibov: readonly PontoSerieMercado[];
   usdBrl: readonly PontoSerieMercado[];
+}
+
+export interface PontoIgpmMensal {
+  competencia: string;
+  variacaoPct: number;
+}
+
+export interface Igpm12mResumo {
+  acumulado12mPct: number | null;
+  meses: PontoIgpmMensal[];
 }
 
 export interface EntradaRelatorioRisco {
@@ -97,6 +108,57 @@ export interface RelatorioRiscoCarteira {
   choqueJurosMais100BpsCents: number;
   riscosPorAtivo: RiscoAtivoDetalhe[];
   serieComparativa: PontoComparativo[];
+  igpm: Igpm12mResumo;
+}
+
+function somarUmMesCompetencia(competencia: string): string {
+  const [anoStr, mesStr] = competencia.split("-");
+  const ano = Number(anoStr);
+  const mes = Number(mesStr);
+  return mes === 12
+    ? `${String(ano + 1).padStart(4, "0")}-01`
+    : `${String(ano).padStart(4, "0")}-${String(mes + 1).padStart(2, "0")}`;
+}
+
+/**
+ * Consolida o IGP-M mensal nos últimos 12 meses até a competência da data de
+ * referência: ignora pontos futuros, agrupa por competência `YYYY-MM` mantendo
+ * o último valor do mês, ordena cronologicamente e só calcula o acumulado
+ * composto quando há 12 competências consecutivas (sem lacunas).
+ */
+function calcularIgpm12m(
+  serie: readonly PontoSerieMercado[],
+  dataReferencia: string,
+): Igpm12mResumo {
+  const competenciaReferencia = dataReferencia.slice(0, 7);
+  const porCompetencia = new Map<string, number>();
+  const ordenada = [...serie].sort((a, b) => a.data.localeCompare(b.data));
+  for (const ponto of ordenada) {
+    const competencia = ponto.data.slice(0, 7);
+    if (competencia > competenciaReferencia) continue;
+    if (!Number.isFinite(ponto.valorNum)) continue;
+    porCompetencia.set(competencia, ponto.valorNum);
+  }
+  const competencias = [...porCompetencia.keys()].sort((a, b) => a.localeCompare(b));
+  const ultimas = competencias.slice(-12);
+  const meses: PontoIgpmMensal[] = ultimas.map((competencia) => ({
+    competencia,
+    variacaoPct: porCompetencia.get(competencia) ?? 0,
+  }));
+
+  if (meses.length < 12) {
+    return { acumulado12mPct: null, meses };
+  }
+  for (let i = 1; i < meses.length; i++) {
+    if (somarUmMesCompetencia(meses[i - 1]!.competencia) !== meses[i]!.competencia) {
+      return { acumulado12mPct: null, meses };
+    }
+  }
+  let fator = 1;
+  for (const mes of meses) {
+    fator *= 1 + mes.variacaoPct / 100;
+  }
+  return { acumulado12mPct: (fator - 1) * 100, meses };
 }
 
 function recuarMeses(dataIso: string, meses: number): string {
@@ -593,6 +655,8 @@ export function calcularRelatorioRisco(entrada: EntradaRelatorioRisco): Relatori
     });
   }
 
+  const igpm = calcularIgpm12m(entrada.seriesMacro.igpm, entrada.dataReferencia);
+
   return {
     janela: entrada.janela,
     dataReferencia: entrada.dataReferencia,
@@ -633,5 +697,6 @@ export function calcularRelatorioRisco(entrada: EntradaRelatorioRisco): Relatori
     choqueJurosMais100BpsCents,
     riscosPorAtivo,
     serieComparativa,
+    igpm,
   };
 }

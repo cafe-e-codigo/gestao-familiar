@@ -402,6 +402,7 @@ export class InvestimentosCasos {
       "CDI",
       "SELIC",
       "IPCA",
+      "IGP_M",
       "IBOV",
       "USD_BRL",
       ...ativos.map((a) => a.codigo),
@@ -448,6 +449,7 @@ export class InvestimentosCasos {
         cdi: mapaSeries.get("CDI") ?? [],
         selic: mapaSeries.get("SELIC") ?? [],
         ipca: mapaSeries.get("IPCA") ?? [],
+        igpm: mapaSeries.get("IGP_M") ?? [],
         ibov: mapaSeries.get("IBOV") ?? [],
         usdBrl: mapaSeries.get("USD_BRL") ?? [],
       },
@@ -487,6 +489,7 @@ export class InvestimentosCasos {
     await salvarMacro("bcb", "CDI", coleta.seriesMacro.cdi);
     await salvarMacro("bcb", "SELIC", coleta.seriesMacro.selic);
     await salvarMacro("bcb", "IPCA", coleta.seriesMacro.ipca);
+    await salvarMacro("bcb", "IGP_M", coleta.seriesMacro.igpm);
     await salvarMacro("bcb", "USD_BRL", coleta.seriesMacro.usdBrl);
     await salvarMacro("mercado", "IBOV", coleta.seriesMacro.ibov);
 

@@ -50,10 +50,11 @@ export class ProvedorMercadoCompostoAdapter implements ProvedorDadosMercado {
   }): Promise<ResultadoColetaMercado> {
     const avisos: string[] = [];
 
-    const [cdiRes, selicRes, ipcaRes, ptaxRes, ibovRes] = await Promise.allSettled([
+    const [cdiRes, selicRes, ipcaRes, igpmRes, ptaxRes, ibovRes] = await Promise.allSettled([
       this.bcb.buscarCdi(entrada.dataInicio, entrada.dataFim),
       this.bcb.buscarSelicDiaria(entrada.dataInicio, entrada.dataFim),
       this.bcb.buscarIpcaMensal(entrada.dataInicio, entrada.dataFim),
+      this.bcb.buscarIgpmMensal(entrada.dataInicio, entrada.dataFim),
       this.bcb.buscarPtax(entrada.dataInicio, entrada.dataFim),
       this.cotacoes.buscarYahoo("^BVSP"),
     ]);
@@ -71,6 +72,11 @@ export class ProvedorMercadoCompostoAdapter implements ProvedorDadosMercado {
     const ipca = ipcaRes.status === "fulfilled" ? ipcaRes.value : [];
     if (ipcaRes.status === "rejected") {
       avisos.push(`BCB SGS IPCA indisponível: ${mensagemErro(ipcaRes.reason)}`);
+    }
+
+    const igpm = igpmRes.status === "fulfilled" ? igpmRes.value : [];
+    if (igpmRes.status === "rejected") {
+      avisos.push(`BCB SGS IGP-M indisponível: ${mensagemErro(igpmRes.reason)}`);
     }
 
     const usdBrl = ptaxRes.status === "fulfilled" ? ptaxRes.value : [];
@@ -177,7 +183,7 @@ export class ProvedorMercadoCompostoAdapter implements ProvedorDadosMercado {
     }
 
     return {
-      seriesMacro: { cdi, selic, ipca, ibov, usdBrl },
+      seriesMacro: { cdi, selic, ipca, igpm, ibov, usdBrl },
       cotacoesAtivos,
       avisos,
     };

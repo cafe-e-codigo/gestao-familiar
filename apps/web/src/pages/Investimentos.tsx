@@ -70,6 +70,12 @@ function formatarPct(valor: number | null | undefined, casas = 2): string {
   })}%`;
 }
 
+function formatarPctComSinal(valor: number | null | undefined, casas = 2): string {
+  if (valor === null || valor === undefined || !Number.isFinite(valor)) return "—";
+  const sinal = valor > 0 ? "+" : "";
+  return `${sinal}${formatarPct(valor, casas)}`;
+}
+
 function formatarQuantidade(micro: number): string {
   return (micro / 1_000_000).toLocaleString("pt-BR", {
     minimumFractionDigits: 0,
@@ -78,7 +84,7 @@ function formatarQuantidade(micro: number): string {
 }
 
 export function Investimentos() {
-  const { formatarBR, formatarTimestampUTC } = useDate();
+  const { formatarBR, formatarCompetenciaBR, formatarTimestampUTC } = useDate();
 
   /* ---------- Estado principal ---------- */
   const [carteira, setCarteira] = useState<ResumoCarteira | null>(null);
@@ -551,9 +557,85 @@ export function Investimentos() {
           <p className="mt-3 text-xs text-zinc-600">
             Nenhuma série oficial carregada ainda para esta janela. Clique em{" "}
             <strong>"Sincronizar Mercado (BCB / B3)"</strong> no topo para importar Selic, CDI,
-            IPCA, PTAX, Boletim Focus e cotações B3.
+            IPCA, IGP-M, PTAX, Boletim Focus e cotações B3.
           </p>
         )}
+
+        <div className="mt-3 min-w-0 rounded-xl border-2 border-zinc-900 bg-white p-3 shadow-[2px_2px_0_0_#18181b] sm:p-4">
+          <div className="flex flex-col gap-1 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2">
+            <div className="min-w-0">
+              <p className="text-[10px] font-bold uppercase tracking-[.12em] text-zinc-600">
+                IGP-M (12m)
+              </p>
+              <p className="font-mono-num mt-1 break-words text-sm font-bold text-zinc-950 sm:text-base">
+                {relatorioRisco ? formatarPct(relatorioRisco.igpm.acumulado12mPct) : "—"}
+              </p>
+            </div>
+            <p className="text-[11px] font-medium text-zinc-600">
+              Acumulado composto dos últimos 12 meses (FGV)
+            </p>
+          </div>
+
+          {relatorioRisco && erroRisco && (
+            <p
+              role="status"
+              className="mt-2 inline-block rounded-lg border-2 border-zinc-900 bg-amber-200 px-2 py-0.5 text-[11px] font-bold text-amber-950"
+            >
+              Dados desatualizados — não foi possível recarregar o IGP-M.
+            </p>
+          )}
+
+          {relatorioRisco ? (
+            relatorioRisco.igpm.meses.length > 0 ? (
+              <details className="group mt-2">
+                <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-lg border-2 border-zinc-900 bg-[#faf7f0] px-2.5 py-1 text-[11px] font-bold text-zinc-900 transition hover:bg-[#f2ede1] focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-emerald-700 [&::-webkit-details-marker]:hidden">
+                  <span
+                    className="font-mono-num inline-block transition-transform group-open:rotate-90"
+                    aria-hidden="true"
+                  >
+                    ▸
+                  </span>
+                  Mês a mês ({relatorioRisco.igpm.meses.length})
+                </summary>
+                <ul className="mt-2 grid grid-cols-1 gap-x-4 sm:grid-cols-2 lg:grid-cols-3">
+                  {relatorioRisco.igpm.meses.map((mes) => {
+                    const positiva = mes.variacaoPct >= 0;
+                    return (
+                      <li
+                        key={mes.competencia}
+                        className="flex min-w-0 items-center justify-between gap-2 border-b border-zinc-200 py-1.5 text-xs"
+                      >
+                        <span className="font-medium text-zinc-700">
+                          {formatarCompetenciaBR(mes.competencia) || mes.competencia}
+                        </span>
+                        <span
+                          className={`font-mono-num shrink-0 font-bold ${
+                            positiva ? "text-emerald-700" : "text-rose-700"
+                          }`}
+                        >
+                          {formatarPctComSinal(mes.variacaoPct)}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </details>
+            ) : (
+              <p className="mt-2 text-xs text-zinc-600">
+                Sem variações mensais do IGP-M carregadas. Clique em{" "}
+                <strong>"Sincronizar Mercado (BCB / B3)"</strong> no topo para carregar o IGP-M.
+              </p>
+            )
+          ) : carregandoRisco && !erroRisco ? (
+            <p className="mt-2 text-xs text-zinc-600" role="status">
+              Carregando IGP-M…
+            </p>
+          ) : (
+            <p className="mt-2 text-xs text-zinc-600">
+              IGP-M indisponível no momento. Tente sincronizar o mercado novamente.
+            </p>
+          )}
+        </div>
 
         {ultimaSync && ultimaSync.avisos.length > 0 && (
           <ul className="mt-3 space-y-1">

@@ -1,6 +1,7 @@
 /**
  * Testes unitários determinísticos da Carteira de Investimentos e Motor de Risco (R1).
  */
+import { relatorioRiscoSchema } from "orcamento-familiar-contracts";
 import { describe, expect, it } from "vitest";
 import {
   AtivoCarteira,
@@ -250,7 +251,7 @@ describe("Motor de Risco Quantitativo", () => {
         [1, serieA],
         [2, serieB],
       ]),
-      seriesMacro: { cdi: [], selic: [], ipca: [], ibov: [], usdBrl: [] },
+      seriesMacro: { cdi: [], selic: [], ipca: [], igpm: [], ibov: [], usdBrl: [] },
       janela: "6m",
       custoVidaMensalMedioCents: 500_000,
       dataReferencia: dias[dias.length - 1],
@@ -298,6 +299,7 @@ describe("Motor de Risco Quantitativo", () => {
         cdi: serieCdi,
         selic: [],
         ipca: [],
+        igpm: [],
         ibov: serieIbov,
         usdBrl: [],
       },
@@ -331,7 +333,7 @@ describe("Motor de Risco Quantitativo", () => {
       ativos: [a1],
       posicoes: [pos],
       seriesPorAtivoId: new Map([[1, serie]]),
-      seriesMacro: { cdi: [], selic: [], ipca: [], ibov: [], usdBrl: [] },
+      seriesMacro: { cdi: [], selic: [], ipca: [], igpm: [], ibov: [], usdBrl: [] },
       janela: "6m",
       custoVidaMensalMedioCents: 0,
       dataReferencia: dias[dias.length - 1],
@@ -387,7 +389,7 @@ describe("Motor de Risco Quantitativo", () => {
       ativos: [cdb1, lci2],
       posicoes: [pos1, pos2],
       seriesPorAtivoId: new Map(),
-      seriesMacro: { cdi: [], selic: [], ipca: [], ibov: [], usdBrl: [] },
+      seriesMacro: { cdi: [], selic: [], ipca: [], igpm: [], ibov: [], usdBrl: [] },
       janela: "12m",
       custoVidaMensalMedioCents: 1_000_000, // R$ 10k/mês -> 30 meses cobertura
       dataReferencia: HOJE,
@@ -410,5 +412,114 @@ describe("Motor de Risco Quantitativo", () => {
 
     // Choque de juros (+100 bps) no LCI PRE com vencimento em 3 anos -> impacto negativo
     expect(rel.choqueJurosMais100BpsCents).toBeLessThan(0);
+  });
+});
+
+describe("IGP-M dos últimos 12 meses", () => {
+  function relatorioComIgpm(
+    igpm: PontoSerieMercado[],
+    janela: "6m" | "12m" | "24m" = "12m",
+  ) {
+    return calcularRelatorioRisco({
+      ativos: [],
+      posicoes: [],
+      seriesPorAtivoId: new Map(),
+      seriesMacro: { cdi: [], selic: [], ipca: [], igpm, ibov: [], usdBrl: [] },
+      janela,
+      custoVidaMensalMedioCents: 0,
+      dataReferencia: HOJE,
+    });
+  }
+
+  function gerarSerieMensal(primeiraCompetencia: string, quantidade: number): PontoSerieMercado[] {
+    const [anoInicial, mesInicial] = primeiraCompetencia.split("-").map(Number);
+    const serie: PontoSerieMercado[] = [];
+    for (let i = 0; i < quantidade; i++) {
+      const total = anoInicial! * 12 + (mesInicial! - 1) + i;
+      const ano = Math.floor(total / 12);
+      const mes = (total % 12) + 1;
+      const competencia = `${ano}-${String(mes).padStart(2, "0")}`;
+      serie.push({ data: `${competencia}-01`, valorNum: 0.5 });
+    }
+    return serie;
+  }
+
+  it("agrupa por competência mantendo o último valor, usa os 12 meses mais recentes e calcula o acumulado composto", () => {
+    const serie: PontoSerieMercado[] = [];
+    for (let i = 0; i < 14; i++) {
+      const total = 2025 * 12 + i;
+      const ano = Math.floor(total / 12);
+      const mes = (total % 12) + 1;
+      const competencia = `${ano}-${String(mes).padStart(2, "0")}`;
+      serie.push({ data: `${competencia}-01`, valorNum: 0.5 });
+    }
+    serie.push({ data: "2026-02-25", valorNum: 1.0 });
+    serie.reverse();
+
+    const rel = relatorioComIgpm(serie);
+    expect(rel.igpm.meses).toHaveLength(12);
+    expect(rel.igpm.meses[0]).toEqual({ competencia: "2025-03", variacaoPct: 0.5 });
+    expect(rel.igpm.meses[11]).toEqual({ competencia: "2026-02", variacaoPct: 1.0 });
+
+    const esperado =
+      ([...Array(11).fill(0.5), 1.0].reduce((fator, v) => fator * (1 + v / 100), 1) - 1) * 100;
+    expect(rel.igpm.acumulado12mPct).not.toBeNull();
+    expect(rel.igpm.acumulado12mPct as number).toBeCloseTo(esperado, 10);
+
+    const parsed = relatorioRiscoSchema.parse(rel);
+    expect(parsed.igpm.meses).toHaveLength(12);
+    expect(parsed.igpm.acumulado12mPct).toBeCloseTo(esperado, 10);
+    expect(() => relatorioRiscoSchema.parse({ ...rel, igpm: undefined })).toThrow();
+  });
+
+  it("retorna acumulado nulo quando há menos de 12 meses", () => {
+    const serie: PontoSerieMercado[] = [
+      { data: "2026-03-01", valorNum: 0.2 },
+      { data: "2025-11-01", valorNum: 0.1 },
+      { data: "2026-01-01", valorNum: 0.3 },
+      { data: "2025-12-01", valorNum: 0.4 },
+      { data: "2026-02-01", valorNum: 0.5 },
+    ];
+
+    const rel = relatorioComIgpm(serie);
+    expect(rel.igpm.acumulado12mPct).toBeNull();
+    expect(rel.igpm.meses).toEqual([
+      { competencia: "2025-11", variacaoPct: 0.1 },
+      { competencia: "2025-12", variacaoPct: 0.4 },
+      { competencia: "2026-01", variacaoPct: 0.3 },
+      { competencia: "2026-02", variacaoPct: 0.5 },
+      { competencia: "2026-03", variacaoPct: 0.2 },
+    ]);
+  });
+
+  it("retorna acumulado nulo quando as 12 competências têm lacuna entre meses", () => {
+    const serie = gerarSerieMensal("2025-01", 11).concat(
+      gerarSerieMensal("2026-01", 1),
+    );
+
+    const rel = relatorioComIgpm(serie);
+    expect(rel.igpm.meses).toHaveLength(12);
+    expect(rel.igpm.acumulado12mPct).toBeNull();
+  });
+
+  it("ignora pontos futuros posteriores à data de referência", () => {
+    const serie = gerarSerieMensal("2025-07", 12);
+    serie.push({ data: "2026-07-01", valorNum: 99 });
+
+    const rel = relatorioComIgpm(serie);
+    expect(rel.igpm.meses).toHaveLength(12);
+    expect(rel.igpm.meses[0]).toEqual({ competencia: "2025-07", variacaoPct: 0.5 });
+    expect(rel.igpm.meses[11]).toEqual({ competencia: "2026-06", variacaoPct: 0.5 });
+    const esperado = (Math.pow(1.005, 12) - 1) * 100;
+    expect(rel.igpm.acumulado12mPct as number).toBeCloseTo(esperado, 10);
+  });
+
+  it("mantém o IGP-M dos últimos 12 meses com janela de 6 meses", () => {
+    const serie = gerarSerieMensal("2025-07", 12);
+
+    const rel = relatorioComIgpm(serie, "6m");
+    expect(rel.janela).toBe("6m");
+    expect(rel.igpm.meses).toHaveLength(12);
+    expect(rel.igpm.acumulado12mPct).not.toBeNull();
   });
 });

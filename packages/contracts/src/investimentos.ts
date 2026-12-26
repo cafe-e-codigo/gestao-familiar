@@ -4,6 +4,7 @@
 import { z } from "zod";
 import {
   centavosSchema,
+  competenciaSchema,
   dataSchema,
   ordemSchema,
   paginaSchema,
@@ -200,6 +201,21 @@ export const pontoComparativoSchema = z.object({
   ibovBase100: z.number(),
 });
 
+export const pontoIgpmMensalSchema = z.object({
+  competencia: competenciaSchema.describe("competência mensal do IGP-M (AAAA-MM)"),
+  variacaoPct: z.number().describe("variação percentual do IGP-M no mês"),
+});
+
+export const igpm12mSchema = z.object({
+  acumulado12mPct: z
+    .number()
+    .nullable()
+    .describe("acumulado composto do IGP-M nos últimos 12 meses (%) ou null se houver menos de 12 meses"),
+  meses: z
+    .array(pontoIgpmMensalSchema)
+    .describe("variações mensais do IGP-M dos últimos 12 meses, do mais antigo ao mais recente"),
+});
+
 export const relatorioRiscoSchema = z.object({
   janela: janelaRiscoSchema,
   dataReferencia: dataSchema,
@@ -247,6 +263,7 @@ export const relatorioRiscoSchema = z.object({
   choqueJurosMais100BpsCents: centavosSchema,
   riscosPorAtivo: z.array(riscoAtivoDetalheSchema),
   serieComparativa: z.array(pontoComparativoSchema),
+  igpm: igpm12mSchema.describe("IGP-M dos últimos 12 meses e acumulado composto"),
 });
 
 export const resultadoSincronizacaoSchema = z.object({
@@ -272,5 +289,7 @@ export type ListaOperacoes = z.infer<typeof listaOperacoesSchema>;
 export type PosicaoAtivoDTO = z.infer<typeof posicaoAtivoSchema>;
 export type ResumoCarteira = z.infer<typeof resumoCarteiraSchema>;
 export type RiscoQuery = z.infer<typeof riscoQuerySchema>;
+export type PontoIgpmMensalDTO = z.infer<typeof pontoIgpmMensalSchema>;
+export type Igpm12mDTO = z.infer<typeof igpm12mSchema>;
 export type RelatorioRisco = z.infer<typeof relatorioRiscoSchema>;
 export type ResultadoSincronizacao = z.infer<typeof resultadoSincronizacaoSchema>;

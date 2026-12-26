@@ -30,6 +30,10 @@ describe("calcularDataFechamento", () => {
     expect(calcularDataFechamento("2026-01", 10, "2026-01-05")).toBe("2025-12-10");
   });
 
+  it("virada de ano com vencimento no mesmo mês recua para dezembro do ano anterior", () => {
+    expect(calcularDataFechamento("2026-01", 20, "2026-01-10")).toBe("2025-12-20");
+  });
+
   it("trata dataVencimento null, vazia ou só espaços como ausente", () => {
     expect(calcularDataFechamento("2026-11", 10, null)).toBe("2026-11-10");
     expect(calcularDataFechamento("2026-11", 10, "")).toBe("2026-11-10");
