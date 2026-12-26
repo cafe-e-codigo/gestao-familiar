@@ -8,7 +8,7 @@ import { useCompetenciaStore } from "@/stores/competencia";
 import { montarContextoAssistente } from "@/composables/assistenteContexto";
 import { obterSugestoesAssistente } from "@/composables/sugestoesAssistente";
 import { descreverProgressoAssistente } from "@/composables/assistenteProgresso";
-import { useDitadoVoz, useLeituraRespostas } from "@/composables/assistenteVoz";
+import { useDitadoVoz } from "@/composables/assistenteVoz";
 import { AssistenteCartaoHitl } from "@/components/domain/AssistenteCartaoHitl";
 import { AssistenteMarkdown } from "@/components/domain/AssistenteMarkdown";
 import { AssistenteRadar } from "@/components/domain/AssistenteRadar";
@@ -34,7 +34,6 @@ export function AssistenteDrawer() {
   const [confirmandoExclusao, setConfirmandoExclusao] = useState(false);
   const [expandido, setExpandido] = useState(false);
   const [copiadoId, setCopiadoId] = useState<number | null>(null);
-  const [lerRespostas, setLerRespostas] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const copiarTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -43,11 +42,6 @@ export function AssistenteDrawer() {
     obterTextoBase: () => texto,
     aoAlterarTexto: setTexto,
   });
-  const leitura = useLeituraRespostas(
-    store.mensagens,
-    lerRespostas && store.aberta,
-    store.conversaAtiva?.id ?? null,
-  );
 
   const valorConversaSelect = store.conversaAtiva ? String(store.conversaAtiva.id) : "";
   const tituloConversa = store.conversaAtiva?.titulo?.trim() || "Assistente financeiro";
@@ -91,7 +85,6 @@ export function AssistenteDrawer() {
       });
     } else {
       ditado.parar();
-      setLerRespostas(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [store.aberta]);
@@ -219,28 +212,23 @@ export function AssistenteDrawer() {
 
   if (!store.aberta) return null;
 
-  const avisoVozIndisponivel =
-    !ditado.suportado && !leitura.suportado
-      ? "Recursos de voz indisponíveis neste navegador."
-      : !ditado.suportado
-        ? "Ditado por voz indisponível neste navegador."
-        : !leitura.suportado
-          ? "Leitura por voz indisponível neste navegador."
-          : null;
+  const avisoVozIndisponivel = !ditado.suportado
+    ? "Ditado por voz indisponível neste navegador."
+    : null;
 
   return (
     <aside
       role="dialog"
       aria-modal="false"
       aria-label="Assistente financeiro"
-      className={`paper-grid fixed inset-x-2 bottom-2 top-14 z-[55] flex flex-col rounded-2xl border-2 border-[#1f1f23] bg-[#faf7f0] shadow-[5px_5px_0_0_#1f1f23] outline-none sm:inset-x-auto sm:bottom-4 sm:right-4 sm:top-16 ${
+      className={`assistente-drawer paper-grid fixed inset-0 z-[55] flex w-full flex-col overflow-x-hidden bg-[#faf7f0] outline-none sm:inset-auto sm:bottom-4 sm:right-4 sm:top-16 sm:rounded-2xl sm:border-2 sm:border-[#1f1f23] sm:shadow-[5px_5px_0_0_#1f1f23] ${
         expandido
           ? "sm:w-[min(48rem,calc(100vw-2rem))] lg:w-[min(52rem,calc(100vw-18rem))]"
           : "sm:w-[min(28rem,calc(100vw-2rem))]"
       }`}
       onKeyDown={aoTeclarDrawer}
     >
-      <div className="flex items-center justify-between gap-2 rounded-t-[14px] border-b-2 border-[#1f1f23] bg-[#fde68a] px-3.5 py-2.5">
+      <div className="assistente-safe-top flex shrink-0 items-center justify-between gap-2 border-b-2 border-[#1f1f23] bg-[#fde68a] px-3.5 py-2.5 sm:rounded-t-[14px]">
         <div className="flex min-w-0 items-center gap-2">
           <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-2 border-[#1f1f23] bg-white shadow-[1px_1px_0_0_#1f1f23]">
             <icones.assistente className="h-4 w-4 text-zinc-950" aria-hidden="true" />
@@ -277,7 +265,7 @@ export function AssistenteDrawer() {
           </button>
           <button
             type="button"
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border-2 border-[#1f1f23] bg-white text-zinc-950 shadow-[1px_1px_0_0_#1f1f23] transition hover:bg-rose-100"
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border-2 border-[#1f1f23] bg-white text-zinc-950 shadow-[1px_1px_0_0_#1f1f23] transition hover:bg-rose-100 sm:h-8 sm:w-8"
             aria-label="Fechar assistente"
             title="Fechar (Esc)"
             onClick={() => store.fechar()}
@@ -287,9 +275,9 @@ export function AssistenteDrawer() {
         </div>
       </div>
 
-      <div className="border-b-2 border-dashed border-[#1f1f23]/25 bg-white/80 px-3 py-2">
-        <div className="flex items-center gap-1.5">
-          <div className="min-w-0 flex-1">
+      <div className="shrink-0 border-b-2 border-dashed border-[#1f1f23]/25 bg-white/80 px-3 py-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div className="min-w-0 flex-1 basis-40">
             <UiSelect
               id="assistente-conversa-select"
               value={valorConversaSelect}
@@ -304,7 +292,8 @@ export function AssistenteDrawer() {
 
           <button
             type="button"
-            className="inline-flex h-[38px] shrink-0 items-center gap-1 rounded-xl border-2 border-[#1f1f23] bg-white px-2.5 text-xs font-bold text-zinc-950 shadow-[2px_2px_0_0_#1f1f23] transition hover:bg-[#f2ede1] disabled:cursor-not-allowed disabled:opacity-45"
+            className="inline-flex h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-xl border-2 border-[#1f1f23] bg-white px-3 text-xs font-bold text-zinc-950 shadow-[2px_2px_0_0_#1f1f23] transition hover:bg-[#f2ede1] disabled:cursor-not-allowed disabled:opacity-45 sm:h-[38px] sm:min-w-0 sm:px-2.5"
+            aria-label="Iniciar nova conversa"
             title={
               store.enviandoMensagem
                 ? "Aguarde a resposta antes de iniciar nova conversa"
@@ -322,7 +311,7 @@ export function AssistenteDrawer() {
           {podeExcluir && (
             <button
               type="button"
-              className="inline-flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-xl border-2 border-[#1f1f23] bg-white text-zinc-800 shadow-[2px_2px_0_0_#1f1f23] transition hover:bg-rose-100 hover:text-rose-900 disabled:cursor-not-allowed disabled:opacity-45"
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border-2 border-[#1f1f23] bg-white text-zinc-800 shadow-[2px_2px_0_0_#1f1f23] transition hover:bg-rose-100 hover:text-rose-900 disabled:cursor-not-allowed disabled:opacity-45 sm:h-[38px] sm:w-[38px]"
               disabled={store.removendoConversa || store.enviandoMensagem}
               aria-pressed={confirmandoExclusao}
               aria-label="Excluir conversas"
@@ -349,7 +338,7 @@ export function AssistenteDrawer() {
               {store.conversaAtiva && (
                 <button
                   type="button"
-                  className="rounded-lg border border-rose-900 bg-rose-600 px-2 py-1 font-bold text-white transition hover:bg-rose-700 disabled:opacity-50"
+                  className="min-h-11 rounded-lg border border-rose-900 bg-rose-600 px-2.5 py-1 font-bold text-white transition hover:bg-rose-700 disabled:opacity-50 sm:min-h-0"
                   disabled={store.removendoConversa || store.enviandoMensagem}
                   onClick={excluirConversaAtual}
                 >
@@ -359,7 +348,7 @@ export function AssistenteDrawer() {
               {quantidadeOutrasConversas > 0 && (
                 <button
                   type="button"
-                  className="rounded-lg border border-[#1f1f23] bg-amber-100 px-2 py-1 font-bold text-zinc-950 transition hover:bg-amber-200 disabled:opacity-50"
+                  className="min-h-11 rounded-lg border border-[#1f1f23] bg-amber-100 px-2.5 py-1 font-bold text-zinc-950 transition hover:bg-amber-200 disabled:opacity-50 sm:min-h-0"
                   disabled={store.removendoConversa || store.enviandoMensagem}
                   onClick={excluirOutrasConversas}
                 >
@@ -370,7 +359,7 @@ export function AssistenteDrawer() {
               )}
               <button
                 type="button"
-                className="rounded-lg border border-[#1f1f23]/40 bg-white px-2 py-1 font-bold text-zinc-800 transition hover:bg-zinc-100"
+                className="min-h-11 rounded-lg border border-[#1f1f23]/40 bg-white px-2.5 py-1 font-bold text-zinc-800 transition hover:bg-zinc-100 sm:min-h-0"
                 onClick={() => setConfirmandoExclusao(false)}
               >
                 Cancelar
@@ -380,7 +369,7 @@ export function AssistenteDrawer() {
         )}
       </div>
 
-      <div ref={scrollRef} className="flex flex-1 flex-col gap-3 overflow-y-auto p-3.5">
+      <div ref={scrollRef} className="flex min-h-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto p-3.5">
         <AssistenteRadar
           radar={store.radar}
           carregando={store.carregandoRadar}
@@ -423,7 +412,7 @@ export function AssistenteDrawer() {
             </div>
           </div>
         ) : (
-          <div className="space-y-2.5">
+          <div className="min-w-0 space-y-2.5">
             {store.mensagens.map((msg) => {
               const ehAssistente = msg.papel === "assistente";
               return (
@@ -466,7 +455,7 @@ export function AssistenteDrawer() {
         )}
 
         {store.propostas.length > 0 && (
-          <div className="space-y-2">
+          <div className="min-w-0 space-y-2">
             {store.propostas.map((proposta) => (
               <AssistenteCartaoHitl
                 key={proposta.id}
@@ -484,7 +473,7 @@ export function AssistenteDrawer() {
 
         {store.enviandoMensagem && (
           <div
-            className="inline-flex self-start items-center gap-2 rounded-xl border-2 border-[#1f1f23] bg-white px-3 py-2 text-xs font-semibold text-zinc-700 shadow-[2px_2px_0_0_#1f1f23]"
+            className="inline-flex max-w-full min-w-0 self-start items-center gap-2 rounded-xl border-2 border-[#1f1f23] bg-white px-3 py-2 text-xs font-semibold text-zinc-700 shadow-[2px_2px_0_0_#1f1f23]"
             role="status"
             aria-live="polite"
           >
@@ -503,15 +492,15 @@ export function AssistenteDrawer() {
 
       {store.erroChat && (
         <div
-          className="mx-3.5 mb-2 rounded-xl border-2 border-rose-800 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-900"
+          className="mx-3.5 mb-2 max-h-28 shrink-0 overflow-x-hidden overflow-y-auto rounded-xl border-2 border-rose-800 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-900"
           role="alert"
         >
-          <p>{store.erroChat}</p>
+          <p className="break-words">{store.erroChat}</p>
           {store.ultimaPergunta && (
             conversaParaRecarregar !== null ? (
               <button
                 type="button"
-                className="mt-1.5 inline-flex items-center gap-1 rounded-lg border-2 border-rose-900 bg-white px-2.5 py-1 text-[11px] font-bold text-rose-950 shadow-[1px_1px_0_0_#9f1239] transition hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-50"
+                className="mt-1.5 inline-flex min-h-11 items-center gap-1 rounded-lg border-2 border-rose-900 bg-white px-2.5 py-1 text-[11px] font-bold text-rose-950 shadow-[1px_1px_0_0_#9f1239] transition hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-0"
                 disabled={store.enviandoMensagem || store.carregandoConversa}
                 onClick={() => void store.selecionarConversa(conversaParaRecarregar)}
               >
@@ -521,7 +510,7 @@ export function AssistenteDrawer() {
             ) : (
               <button
                 type="button"
-                className="mt-1.5 inline-flex items-center gap-1 rounded-lg border-2 border-rose-900 bg-white px-2.5 py-1 text-[11px] font-bold text-rose-950 shadow-[1px_1px_0_0_#9f1239] transition hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-50"
+                className="mt-1.5 inline-flex min-h-11 items-center gap-1 rounded-lg border-2 border-rose-900 bg-white px-2.5 py-1 text-[11px] font-bold text-rose-950 shadow-[1px_1px_0_0_#9f1239] transition hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-0"
                 disabled={store.enviandoMensagem}
                 onClick={() => void enviar(store.ultimaPergunta ?? undefined)}
               >
@@ -534,7 +523,7 @@ export function AssistenteDrawer() {
       )}
 
       <form
-        className="rounded-b-[14px] border-t-2 border-[#1f1f23] bg-white p-2.5"
+        className="assistente-safe-bottom shrink-0 border-t-2 border-[#1f1f23] bg-white p-2.5 sm:rounded-b-[14px]"
         onSubmit={(evento) => {
           evento.preventDefault();
           void enviar();
@@ -551,15 +540,15 @@ export function AssistenteDrawer() {
             onChange={(evento) => setTexto(evento.target.value)}
             rows={1}
             maxLength={4000}
-            placeholder="Pergunte algo ou peça um lançamento…"
-            className="min-h-[44px] max-h-28 min-w-0 flex-1 resize-none rounded-xl border-2 border-[#1f1f23] bg-[#faf7f0] px-3 py-2.5 text-xs leading-5 text-zinc-900 placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+            placeholder="Pergunte ou peça algo…"
+            className="min-h-[44px] max-h-28 min-w-0 flex-1 resize-none rounded-xl border-2 border-[#1f1f23] bg-[#faf7f0] px-3 py-2.5 text-base leading-5 text-zinc-900 placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-emerald-600 sm:text-xs"
             disabled={store.enviandoMensagem}
             onInput={ajustarAlturaInput}
             onKeyDown={aoTeclarInput}
           />
           <button
             type="button"
-            className={`inline-flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-xl border-2 border-[#1f1f23] text-zinc-950 shadow-[2px_2px_0_0_#1f1f23] transition disabled:cursor-not-allowed disabled:opacity-50 ${
+            className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border-2 border-[#1f1f23] text-zinc-950 shadow-[2px_2px_0_0_#1f1f23] transition disabled:cursor-not-allowed disabled:opacity-50 ${
               ditado.ouvindo
                 ? "animate-pulse bg-rose-200 hover:brightness-95"
                 : "bg-white hover:bg-[#f2ede1]"
@@ -591,7 +580,7 @@ export function AssistenteDrawer() {
           </button>
           <button
             type="submit"
-            className="inline-flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-xl border-2 border-[#1f1f23] bg-[#a7f3d0] text-zinc-950 shadow-[2px_2px_0_0_#1f1f23] transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border-2 border-[#1f1f23] bg-[#a7f3d0] text-zinc-950 shadow-[2px_2px_0_0_#1f1f23] transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
             disabled={store.enviandoMensagem || !texto.trim()}
             aria-label="Enviar mensagem"
           >
@@ -599,65 +588,23 @@ export function AssistenteDrawer() {
           </button>
         </div>
 
-        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1.5">
-          <button
-            type="button"
-            className={`inline-flex items-center gap-1 rounded-lg border-2 border-[#1f1f23] px-2 py-1 text-[10px] font-bold text-zinc-900 shadow-[1px_1px_0_0_#1f1f23] transition disabled:cursor-not-allowed disabled:opacity-50 ${
-              lerRespostas ? "bg-[#fde68a]" : "bg-white hover:bg-[#f2ede1]"
-            }`}
-            aria-label={
-              leitura.suportado
-                ? lerRespostas
-                  ? "Desligar leitura das respostas"
-                  : "Ler respostas em voz alta"
-                : "Leitura por voz indisponível neste navegador"
-            }
-            aria-pressed={lerRespostas}
-            aria-describedby={!leitura.suportado ? "assistente-voz-indisponivel" : undefined}
-            title={
-              leitura.suportado
-                ? "Ler novas respostas do assistente em voz alta (pt-BR)"
-                : "Leitura por voz indisponível neste navegador"
-            }
-            disabled={!leitura.suportado}
-            onClick={() => setLerRespostas((v) => !v)}
-          >
-            {lerRespostas ? (
-              <icones.pararLeitura className="h-3 w-3" aria-hidden="true" />
-            ) : (
-              <icones.ler className="h-3 w-3" aria-hidden="true" />
-            )}
-            <span>Ler respostas</span>
-          </button>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {ditado.ouvindo && (
-              <span className="text-[10px] font-bold text-rose-700" role="status">
-                Ouvindo… fale agora.
-              </span>
-            )}
-            {avisoVozIndisponivel && (
-              <span id="assistente-voz-indisponivel" className="text-[10px] text-zinc-500">
-                {avisoVozIndisponivel}
-              </span>
-            )}
-          </div>
+        <div className="mt-1.5 flex min-h-4 flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px]">
+          <span role="status" aria-live="polite" className="font-bold text-rose-700">
+            {ditado.ouvindo ? "Ouvindo… fale agora." : ""}
+          </span>
+          {avisoVozIndisponivel && (
+            <span id="assistente-voz-indisponivel" className="text-zinc-600">
+              {avisoVozIndisponivel}
+            </span>
+          )}
         </div>
 
         {ditado.erro && (
           <p
-            className="mt-1.5 rounded-lg border border-rose-800 bg-rose-50 px-2 py-1.5 text-[11px] font-semibold text-rose-900"
+            className="mt-1.5 max-h-20 overflow-y-auto rounded-lg border border-rose-800 bg-rose-50 px-2 py-1.5 text-[11px] font-semibold text-rose-900"
             role="alert"
           >
             {ditado.erro}
-          </p>
-        )}
-        {leitura.erro && (
-          <p
-            className="mt-1.5 rounded-lg border border-rose-800 bg-rose-50 px-2 py-1.5 text-[11px] font-semibold text-rose-900"
-            role="alert"
-          >
-            {leitura.erro}
           </p>
         )}
       </form>

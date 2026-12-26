@@ -71,7 +71,7 @@ export function UiRadioGroup({
               role="radio"
               aria-checked={value === opcao.valor}
               className={`nb-chip min-w-0 py-2.5 text-center text-xs font-bold leading-snug transition sm:px-3 sm:py-3 sm:text-sm ${
-                colunas === 3 ? "px-1.5 whitespace-nowrap" : "px-2 break-words"
+                colunas === 3 ? "px-1.5 break-words whitespace-normal" : "px-2 break-words"
               } ${
                 value === opcao.valor
                   ? classeTomAtivo(opcao.tom)

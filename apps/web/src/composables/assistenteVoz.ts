@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import type { MensagemIa } from "orcamento-familiar-contracts";
 
 interface AlternativaVoz {
   transcript: string;
@@ -54,12 +53,6 @@ export function suportaDitadoVoz(): boolean {
   const janela = janelaVoz();
   if (!janela) return false;
   return Boolean(janela.SpeechRecognition ?? janela.webkitSpeechRecognition);
-}
-
-/** Suporte à leitura por voz (`SpeechSynthesis`). */
-export function suportaLeituraVoz(): boolean {
-  if (typeof window === "undefined") return false;
-  return "speechSynthesis" in window && typeof window.SpeechSynthesisUtterance !== "undefined";
 }
 
 /** Junta o texto já digitado com a transcrição reconhecida sem perder o rascunho. */
@@ -117,23 +110,6 @@ export function traduzirErroVoz(codigo: string): string {
     default:
       return "Não foi possível usar o ditado por voz neste navegador.";
   }
-}
-
-/** Remove marcações Markdown para uma leitura falada mais natural. */
-export function limparMarkdownParaLeitura(texto: string): string {
-  return (texto ?? "")
-    .replace(/```[^\n]*\n?([\s\S]*?)```/g, " $1 ")
-    .replace(/`([^`]*)`/g, "$1")
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/^#{1,6}\s+/gm, "")
-    .replace(/^\s*[-*+]\s+/gm, "")
-    .replace(/^\s*\d+[.)]\s+/gm, "")
-    .replace(/^\s*>\s?/gm, "")
-    .replace(/[*_~]/g, "")
-    .replace(/\|/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
 }
 
 export interface OpcoesDitadoVoz {
@@ -259,156 +235,4 @@ export function useDitadoVoz({ obterTextoBase, aoAlterarTexto }: OpcoesDitadoVoz
     parar,
     limparErro: () => setErro(null),
   };
-}
-
-export interface EstadoLeituraRespostas {
-  ativo: boolean;
-  suportado: boolean;
-  conversaId: number | null;
-  conversaAnterior: number | null | undefined;
-  iniciado: boolean;
-  ultimaLidaId: number;
-}
-
-export type AcaoLeituraRespostas =
-  | { tipo: "nada"; estado: EstadoLeituraRespostas }
-  | { tipo: "cancelar"; estado: EstadoLeituraRespostas }
-  | { tipo: "falar"; texto: string; estado: EstadoLeituraRespostas };
-
-function ultimaMensagemAssistenteId(mensagens: readonly MensagemIa[]): number {
-  for (let indice = mensagens.length - 1; indice >= 0; indice -= 1) {
-    const mensagem = mensagens[indice];
-    if (mensagem?.papel === "assistente") return mensagem.id;
-  }
-  return 0;
-}
-
-/**
- * Máquina de estados pura da leitura por voz. Ao ativar ou trocar de conversa,
- * marca a última resposta existente como conhecida (não relê histórico) e
- * cancela fala em andamento; apenas novas respostas da conversa atual são faladas.
- */
-export function transicionarLeituraRespostas(
-  estado: EstadoLeituraRespostas,
-  mensagens: readonly MensagemIa[],
-): AcaoLeituraRespostas {
-  if (!estado.ativo) {
-    const precisaCancelar = estado.iniciado && estado.suportado;
-    return {
-      tipo: precisaCancelar ? "cancelar" : "nada",
-      estado: {
-        ...estado,
-        iniciado: false,
-        conversaAnterior: estado.conversaId,
-      },
-    };
-  }
-  if (!estado.suportado) {
-    return {
-      tipo: "nada",
-      estado: {
-        ...estado,
-        iniciado: false,
-        conversaAnterior: estado.conversaId,
-      },
-    };
-  }
-  const mudouConversa = estado.iniciado && estado.conversaAnterior !== estado.conversaId;
-  if (!estado.iniciado || mudouConversa) {
-    return {
-      tipo: mudouConversa ? "cancelar" : "nada",
-      estado: {
-        ...estado,
-        iniciado: true,
-        conversaAnterior: estado.conversaId,
-        ultimaLidaId: ultimaMensagemAssistenteId(mensagens),
-      },
-    };
-  }
-
-  const novas = mensagens.filter(
-    (mensagem) => mensagem.papel === "assistente" && mensagem.id > estado.ultimaLidaId,
-  );
-  const ultimaNova = novas[novas.length - 1];
-  if (!ultimaNova) return { tipo: "nada", estado };
-  const estadoAtualizado: EstadoLeituraRespostas = {
-    ...estado,
-    ultimaLidaId: ultimaNova.id,
-  };
-  const texto = limparMarkdownParaLeitura(ultimaNova.conteudo);
-  if (!texto) return { tipo: "nada", estado: estadoAtualizado };
-  return { tipo: "falar", texto, estado: estadoAtualizado };
-}
-
-/**
- * Lê apenas respostas NOVAS do assistente quando ativado. Ao ativar ou trocar
- * de conversa, marca a última resposta existente como já conhecida (não relê o
- * histórico) e cancela qualquer fala em andamento da conversa anterior.
- */
-export function useLeituraRespostas(
-  mensagens: MensagemIa[],
-  ativo: boolean,
-  conversaId: number | null = null,
-) {
-  const suportado = suportaLeituraVoz();
-  const estadoRef = useRef<EstadoLeituraRespostas>({
-    ativo: false,
-    suportado: false,
-    conversaId: null,
-    conversaAnterior: undefined,
-    iniciado: false,
-    ultimaLidaId: 0,
-  });
-  const [erro, setErro] = useState<string | null>(null);
-
-  useEffect(() => {
-    const estadoAnterior = estadoRef.current;
-    const estadoAtual: EstadoLeituraRespostas = {
-      ...estadoAnterior,
-      ativo,
-      suportado,
-      conversaId,
-    };
-    const acao = transicionarLeituraRespostas(estadoAtual, mensagens);
-    estadoRef.current = acao.estado;
-
-    if (ativo && !suportado) {
-      setErro("Leitura por voz indisponível neste navegador; as respostas continuam em texto.");
-      return;
-    }
-    if (ativo && (!estadoAnterior.iniciado || estadoAnterior.conversaAnterior !== conversaId)) {
-      setErro(null);
-    }
-
-    if (acao.tipo === "cancelar") {
-      if (suportado) {
-        try {
-          window.speechSynthesis.cancel();
-        } catch {
-          // ignora falha ao cancelar síntese
-        }
-      }
-      return;
-    }
-    if (acao.tipo !== "falar") return;
-
-    try {
-      const sintese = window.speechSynthesis;
-      sintese.cancel();
-      const fala = new SpeechSynthesisUtterance(acao.texto);
-      fala.lang = "pt-BR";
-      sintese.speak(fala);
-    } catch {
-      setErro("Não foi possível reproduzir a resposta por voz; o texto continua disponível.");
-    }
-  }, [mensagens, ativo, suportado, conversaId]);
-
-  useEffect(
-    () => () => {
-      if (suportado) window.speechSynthesis.cancel();
-    },
-    [suportado],
-  );
-
-  return { suportado, erro };
 }

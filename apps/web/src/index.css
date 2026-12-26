@@ -411,3 +411,29 @@
   transform: translate(1px, 1px);
   box-shadow: 1px 1px 0 #18181b;
 }
+
+/* Drawer do assistente: tela cheia no mobile com altura dinâmica e safe-area. */
+.assistente-drawer {
+  height: 100vh;
+  height: 100dvh;
+  max-height: 100vh;
+  max-height: 100dvh;
+}
+.assistente-safe-top {
+  padding-top: max(0.625rem, env(safe-area-inset-top, 0px));
+}
+.assistente-safe-bottom {
+  padding-bottom: max(0.625rem, env(safe-area-inset-bottom, 0px));
+}
+@media (min-width: 640px) {
+  .assistente-drawer {
+    height: auto;
+    max-height: none;
+  }
+  .assistente-safe-top {
+    padding-top: 0.625rem;
+  }
+  .assistente-safe-bottom {
+    padding-bottom: 0.625rem;
+  }
+}

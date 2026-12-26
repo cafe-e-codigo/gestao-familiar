@@ -83,10 +83,12 @@ export function UiSelect({
       Math.min(280, Math.max(120, opcoesFiltradas.length * 40 + 48));
     const abrirAcima = espacoAbaixo < alturaEstimada && rect.top > espacoAbaixo;
 
+    const largura = Math.min(Math.max(rect.width, 180), window.innerWidth - 24);
+    const left = Math.min(Math.max(12, rect.left), window.innerWidth - largura - 12);
     setEstiloPopover({
       position: "fixed",
-      left: `${rect.left}px`,
-      width: `${Math.max(rect.width, 180)}px`,
+      left: `${left}px`,
+      width: `${largura}px`,
       maxWidth: "calc(100vw - 24px)",
       zIndex: 70,
       ...(abrirAcima
@@ -218,7 +220,7 @@ export function UiSelect({
         aria-invalid={erro ? "true" : undefined}
         aria-describedby={erro && erroId ? erroId : undefined}
         className={`sketch-input flex w-full items-center justify-between gap-2 text-left text-zinc-950 focus:outline-none ${
-          compacto ? "px-2.5 py-1.5 text-xs" : "px-3 py-2.5 text-sm"
+          compacto ? "min-h-11 px-2.5 py-1.5 text-xs sm:min-h-0" : "px-3 py-2.5 text-sm"
         } ${erro ? "sketch-input-erro" : ""} ${disabled ? "sketch-input-disabled" : ""}`}
         onClick={alternar}
         onKeyDown={aoTeclar}
@@ -258,7 +260,7 @@ export function UiSelect({
                     onChange={(evento) => setBusca(evento.target.value)}
                     type="text"
                     placeholder="Filtrar…"
-                    className="w-full rounded-lg border-[1.5px] border-zinc-900 bg-[#faf7f0] py-1.5 pl-8 pr-2 text-xs text-zinc-950 placeholder:text-zinc-500 focus:outline-none"
+                    className="w-full rounded-lg border-[1.5px] border-zinc-900 bg-[#faf7f0] py-1.5 pl-8 pr-2 text-base text-zinc-950 placeholder:text-zinc-500 focus:outline-none sm:text-xs"
                     aria-label="Filtrar opções"
                   />
                 </div>
