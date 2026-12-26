@@ -7,6 +7,7 @@ import {
   validarRascunhoHitl,
   type RascunhoHitl,
 } from "@/composables/assistenteHitl";
+import { useDate } from "@/composables/useDate";
 import { catalogosStore, useCatalogosStore } from "@/stores/catalogos";
 import { AssistenteHitlCampos } from "@/components/domain/AssistenteHitlCampos";
 import { ModalDialog } from "@/components/ui/ModalDialog";
@@ -39,9 +40,10 @@ export function AssistenteCartaoHitl({
   onConfirmar: (id: number, payload?: Record<string, unknown>) => Promise<boolean>;
   onCancelar: (id: number) => void;
 }) {
+  const { hojeCalendario } = useDate();
   const [agoraMs, setAgoraMs] = useState(() => Date.now());
   const [rascunho, setRascunho] = useState<RascunhoHitl>(() =>
-    criarRascunhoHitl(proposta.acao, proposta.payloadSnapshot),
+    criarRascunhoHitl(proposta.acao, proposta.payloadSnapshot, hojeCalendario()),
   );
   const [erros, setErros] = useState<Record<string, string>>({});
   const [modalAberto, setModalAberto] = useState(false);
@@ -61,9 +63,19 @@ export function AssistenteCartaoHitl({
   useEffect(() => {
     if (assinaturaAnteriorRef.current === assinaturaProposta) return;
     assinaturaAnteriorRef.current = assinaturaProposta;
-    setRascunho(criarRascunhoHitl(proposta.acao, proposta.payloadSnapshot));
+    setRascunho(
+      criarRascunhoHitl(proposta.acao, proposta.payloadSnapshot, hojeCalendario()),
+    );
     setErros({});
-  }, [assinaturaProposta, proposta.acao, proposta.payloadSnapshot]);
+  }, [assinaturaProposta, proposta.acao, proposta.payloadSnapshot, hojeCalendario]);
+
+  const hoje = hojeCalendario();
+  useEffect(() => {
+    setRascunho((atual) => {
+      if (atual.acao !== "criar_lancamento" || atual.data === hoje) return atual;
+      return { ...atual, data: hoje };
+    });
+  }, [hoje]);
 
   const expiraMs = Date.parse(proposta.expiraEm);
   const segundosRestantes = Number.isFinite(expiraMs)
@@ -112,7 +124,16 @@ export function AssistenteCartaoHitl({
   }
 
   async function confirmar(origem: "inline" | "modal") {
-    const { payload, erros: encontrados } = validarRascunhoHitl(rascunho);
+    const hojeConfirmacao = hojeCalendario();
+    const rascunhoAtual =
+      rascunho.acao === "criar_lancamento" && rascunho.data !== hojeConfirmacao
+        ? { ...rascunho, data: hojeConfirmacao }
+        : rascunho;
+    if (rascunhoAtual !== rascunho) setRascunho(rascunhoAtual);
+    const { payload, erros: encontrados } = validarRascunhoHitl(
+      rascunhoAtual,
+      hojeConfirmacao,
+    );
     setErros(encontrados);
     if (!payload) {
       const container = origem === "modal" ? modalRef.current : inlineRef.current;

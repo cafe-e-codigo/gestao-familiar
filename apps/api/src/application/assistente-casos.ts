@@ -129,7 +129,7 @@ const DEFINICOES_TOOLS: DefinicaoToolLLM[] = [
   {
     nome: "criar_lancamento",
     descricao:
-      "Propõe a criação de um lançamento financeiro (entrada, saída ou transferência). Gera uma proposta para confirmação do usuário.",
+      "Propõe a criação de um lançamento financeiro (entrada, saída ou transferência). Gera uma proposta para confirmação do usuário. Em `data` informe a data de lançamento (use a data atual fornecida no prompt, nunca a data de vencimento); `dataVencimento` é a data de vencimento informada pelo usuário e, quando presente, deve ser diferente de `data` (nunca igual).",
     parametrosJsonSchema: {
       type: "object",
       properties: {
@@ -138,8 +138,14 @@ const DEFINICOES_TOOLS: DefinicaoToolLLM[] = [
         tipo: { type: "string", enum: ["entrada", "saida", "transferencia"] },
         descricao: { type: "string" },
         valorCents: { type: "integer", minimum: 1, description: "Valor em centavos" },
-        data: { type: "string", description: "Data YYYY-MM-DD" },
-        dataVencimento: { type: "string", description: "Data de vencimento YYYY-MM-DD (opcional)" },
+        data: {
+          type: "string",
+          description: "Data de lançamento YYYY-MM-DD (usar a data atual fornecida no prompt; não copiar o vencimento)",
+        },
+        dataVencimento: {
+          type: "string",
+          description: "Data de vencimento YYYY-MM-DD (opcional; quando informada deve ser diferente de data)",
+        },
         contaDestinoId: { type: ["integer", "null"] },
         jaPago: { type: "boolean" },
         repeticao: { type: "string", enum: ["unico", "recorrente", "parcelado"] },
@@ -292,6 +298,26 @@ function montarResumoProposta(
   };
 }
 
+/**
+ * Regra do fluxo HITL do assistente para `criar_lancamento`:
+ * `data` é a data de lançamento e `dataVencimento`, quando presente, deve ser diferente de `data`.
+ * Propostas antigas com vencimento vazio/ausente continuam válidas.
+ */
+function validarDatasLancamentoAssistente(dados: Record<string, unknown>): void {
+  const data = dados.data;
+  const dataVencimento = dados.dataVencimento;
+  if (
+    typeof data === "string" &&
+    typeof dataVencimento === "string" &&
+    dataVencimento.trim() !== "" &&
+    dataVencimento === data
+  ) {
+    throw new RegraDeNegocioError(
+      "A data de vencimento (dataVencimento) deve ser diferente da data de lançamento (data).",
+    );
+  }
+}
+
 function limitesDoMesIso(hoje: string): { inicioMesIso: string; fimMesIso: string } {
   const [anoStr, mesStr] = hoje.split("-");
   const ano = Number(anoStr);
@@ -315,6 +341,7 @@ function montarSystemPrompt(
     "3. Ações de escrita (criar_lancamento, pagar_lancamento, pagar_fatura) NÃO executam alterações imediatamente: elas apenas criam uma proposta HITL pendente para o usuário confirmar na interface.",
     "4. Exclusões não existem neste assistente; nunca tente excluir registros.",
     "5. Nunca invente IDs de contas, categorias, cartões ou lançamentos: consulte as ferramentas de leitura antes de propor qualquer ação.",
+    `6. Em criar_lancamento, o campo data é a data de lançamento e deve ser a data atual (hoje: ${hoje}), nunca a data de vencimento; o campo dataVencimento é a data de vencimento informada pelo usuário e, quando presente, deve ser diferente de data (nunca igual).`,
   ];
 
   if (contexto !== undefined) {
@@ -679,6 +706,9 @@ export class AssistenteCasos {
             throw new RegraDeNegocioError(`Payload da proposta inválido: ${detalhes}`);
           }
           const dadosValidados = validacao.dados;
+          if (proposta.acao === "criar_lancamento") {
+            validarDatasLancamentoAssistente(dadosValidados);
+          }
           const { resumoLegivel, destaqueAtencao } = montarResumoProposta(
             proposta.acao,
             dadosValidados,
@@ -698,6 +728,8 @@ export class AssistenteCasos {
             throw new PropostaJaProcessadaError();
           }
           propostaParaConfirmar = atualizada;
+        } else if (proposta.acao === "criar_lancamento") {
+          validarDatasLancamentoAssistente(proposta.payloadSnapshot);
         }
 
         const confirmada = await this.assistenteRepo.transicionarPropostaPendente(

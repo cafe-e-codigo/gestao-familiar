@@ -341,6 +341,9 @@ describe("Assistente — HITL, Guardrails e Cota", () => {
     expect(promptsRecebidos[0]).toContain('"competencia":"2026-12"');
     expect(promptsRecebidos[0]).toContain('"cartaoId":7');
     expect(promptsRecebidos[0]).toContain("Markdown");
+    expect(promptsRecebidos[0]).toContain("Data de referência atual (hoje): 2026-12-06");
+    expect(promptsRecebidos[0]).toContain("dataVencimento");
+    expect(promptsRecebidos[0]).toContain("nunca igual");
     expect(promptsRecebidos[0]).toContain("\\u003c/contexto_tela_nao_confiavel\\u003e");
     expect(promptsRecebidos[0]).toContain("\\u0026x");
     const linhaContexto = promptsRecebidos[0]
@@ -535,6 +538,117 @@ describe("Assistente — HITL, Guardrails e Cota", () => {
     expect(
       (auditoria.resumoPayload as { payloadHashAnterior?: string }).payloadHashAnterior,
     ).toBe(calcularHashPayload(payloadOriginal));
+  });
+
+  it("aplica regra de datas do criar_lancamento do assistente: rejeita vencimento igual à data (422) sem executar/alterar e persiste edição válida", async () => {
+    const mem = criarMemoriaAssistente();
+    const relogio: Clock = {
+      agora: () => "2026-12-06T12:00:00.000Z",
+      hoje: () => "2026-12-06",
+    };
+    const criarLancamento = vi.fn(async () => ({ id: 88 }));
+
+    const casos = new AssistenteCasos(
+      { consultar: vi.fn() } as RadarRepositorio,
+      mem.repo,
+      { executar: async (fn) => fn() } as ExecutorTransacional,
+      { gerarResposta: vi.fn() } as ProvedorLLM,
+      new ValidadorToolZod(),
+      relogio,
+      {} as RelatoriosCasos,
+      { criar: criarLancamento } as unknown as LancamentosCasos,
+      {} as ContasCasos,
+      {} as CartoesCasos,
+      {} as CategoriasCasos,
+      { aiEnabled: true, monthlyBudgetCents: 3000 },
+    );
+
+    const criarPropostaCriar = (payload: Record<string, unknown>, chave: string) =>
+      mem.repo.criarProposta({
+        conversaId: 1,
+        usuarioId: 1,
+        acao: "criar_lancamento",
+        payloadSnapshot: payload,
+        payloadHash: calcularHashPayload(payload),
+        resumoLegivel: 'Criar saida "Energia"',
+        destaqueAtencao: false,
+        status: "pendente",
+        chaveIdempotencia: chave,
+        expiraEm: "2026-12-06T12:10:00.000Z",
+        executadaEm: null,
+        criadoEm: "2026-12-06T11:59:00.000Z",
+      });
+
+    // data = hoje (data de lançamento) e dataVencimento distinto -> confirma
+    const payloadHoje = {
+      contaId: 1,
+      categoriaId: 2,
+      tipo: "saida",
+      descricao: "Energia",
+      valorCents: 12000,
+      data: "2026-12-06",
+      dataVencimento: "2026-12-15",
+      contaDestinoId: null,
+      jaPago: false,
+    };
+    const propostaOk = await criarPropostaCriar(payloadHoje, "k-datas-ok");
+    const confirmadaOk = await casos.confirmarProposta({ usuarioId: 1 }, propostaOk.id);
+    expect(confirmadaOk.proposta.status).toBe("confirmada");
+    expect(criarLancamento).toHaveBeenCalledWith({ usuarioId: 1 }, payloadHoje);
+
+    // Proposta pendente com dataVencimento igual a data -> rejeitada (422) sem executar/alterar
+    const payloadIgual = {
+      ...payloadHoje,
+      data: "2026-12-06",
+      dataVencimento: "2026-12-06",
+    };
+    const propostaIgual = await criarPropostaCriar(payloadIgual, "k-datas-igual");
+    await expect(
+      casos.confirmarProposta({ usuarioId: 1 }, propostaIgual.id),
+    ).rejects.toMatchObject({
+      status: 422,
+      message: "A data de vencimento (dataVencimento) deve ser diferente da data de lançamento (data).",
+    });
+    expect(criarLancamento).toHaveBeenCalledTimes(1);
+    const igualDepois = await mem.repo.buscarProposta(1, propostaIgual.id);
+    expect(igualDepois?.status).toBe("pendente");
+    expect(igualDepois?.payloadSnapshot).toEqual(payloadIgual);
+
+    // Payload editado com vencimento igual à data também é rejeitado sem persistir edição
+    const payloadBaseEdicao = { ...payloadHoje, dataVencimento: "2026-12-15" };
+    const propostaEdicao = await criarPropostaCriar(payloadBaseEdicao, "k-datas-edicao");
+    await expect(
+      casos.confirmarProposta({ usuarioId: 1 }, propostaEdicao.id, payloadIgual),
+    ).rejects.toBeInstanceOf(RegraDeNegocioError);
+    expect(criarLancamento).toHaveBeenCalledTimes(1);
+    const edicaoDepoisRejeitada = await mem.repo.buscarProposta(1, propostaEdicao.id);
+    expect(edicaoDepoisRejeitada?.status).toBe("pendente");
+    expect(edicaoDepoisRejeitada?.payloadSnapshot).toEqual(payloadBaseEdicao);
+
+    // Payload editado com vencimento distinto persiste os valores corretos
+    const payloadEditado = {
+      ...payloadIgual,
+      descricao: "Energia editada",
+      data: "2026-12-06",
+      dataVencimento: "2026-12-20",
+    };
+    const confirmadaEdicao = await casos.confirmarProposta(
+      { usuarioId: 1 },
+      propostaEdicao.id,
+      payloadEditado,
+    );
+    expect(confirmadaEdicao.proposta.payloadSnapshot).toEqual(payloadEditado);
+    expect(confirmadaEdicao.proposta.resumoLegivel).toContain("venc. 2026-12-20");
+    expect(confirmadaEdicao.proposta.payloadSnapshot.data).toBe("2026-12-06");
+    expect(confirmadaEdicao.proposta.payloadSnapshot.dataVencimento).toBe("2026-12-20");
+    expect(criarLancamento).toHaveBeenLastCalledWith({ usuarioId: 1 }, payloadEditado);
+
+    // Proposta antiga com vencimento vazio é preservada e continua confirmável
+    const payloadVazio = { ...payloadHoje, dataVencimento: "" };
+    const propostaVazia = await criarPropostaCriar(payloadVazio, "k-datas-vazio");
+    const confirmadaVazia = await casos.confirmarProposta({ usuarioId: 1 }, propostaVazia.id);
+    expect(confirmadaVazia.proposta.status).toBe("confirmada");
+    expect(criarLancamento).toHaveBeenLastCalledWith({ usuarioId: 1 }, payloadVazio);
   });
 
   it("honra pagoEm editado em pagar_lancamento, rejeita data inválida e preserva sem data", async () => {

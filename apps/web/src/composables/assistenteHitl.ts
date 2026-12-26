@@ -92,6 +92,7 @@ function lerBooleano(valor: unknown): boolean {
 export function criarRascunhoHitl(
   acao: AcaoPropostaHitl,
   snapshot: Record<string, unknown>,
+  hoje: string,
 ): RascunhoHitl {
   if (acao === "criar_lancamento") {
     const tipo = TIPOS_LANCAMENTO.includes(snapshot.tipo as TipoLancamento)
@@ -107,7 +108,7 @@ export function criarRascunhoHitl(
       tipo,
       descricao: lerTexto(snapshot.descricao),
       valorCents: lerInteiro(snapshot.valorCents),
-      data: dataVencimento,
+      data: hoje,
       dataVencimento,
       contaId: lerPositivo(snapshot.contaId),
       categoriaId: lerPositivo(snapshot.categoriaId),
@@ -135,9 +136,13 @@ export function criarRascunhoHitl(
   };
 }
 
-function validarCriarLancamento(rascunho: RascunhoCriarLancamento): ResultadoValidacaoHitl {
+function validarCriarLancamento(
+  rascunho: RascunhoCriarLancamento,
+  hoje?: string,
+): ResultadoValidacaoHitl {
   const erros: Record<string, string> = {};
   const descricao = rascunho.descricao.trim();
+  const dataLancamento = hoje ?? rascunho.data;
 
   if (!descricao) erros.descricao = "Informe uma descrição.";
   else if (descricao.length > 120) erros.descricao = "Máximo de 120 caracteres.";
@@ -151,6 +156,9 @@ function validarCriarLancamento(rascunho: RascunhoCriarLancamento): ResultadoVal
   const dataVencimento = rascunho.dataVencimento;
   if (!ehDataValida(dataVencimento)) {
     erros.dataVencimento = "Informe uma data de vencimento válida (AAAA-MM-DD).";
+  } else if (dataVencimento === dataLancamento) {
+    erros.dataVencimento =
+      "A data de vencimento deve ser diferente da data de lançamento (hoje).";
   }
 
   if (rascunho.contaId === null) erros.contaId = "Selecione a conta.";
@@ -188,7 +196,7 @@ function validarCriarLancamento(rascunho: RascunhoCriarLancamento): ResultadoVal
     tipo: rascunho.tipo,
     descricao,
     valorCents: rascunho.valorCents,
-    data: dataVencimento,
+    data: dataLancamento,
     dataVencimento,
     contaId: rascunho.contaId,
     categoriaId: rascunho.categoriaId,
@@ -242,10 +250,13 @@ function validarPagarFatura(rascunho: RascunhoPagarFatura): ResultadoValidacaoHi
 }
 
 /** Valida o rascunho e devolve o payload exatamente no formato das tools do backend. */
-export function validarRascunhoHitl(rascunho: RascunhoHitl): ResultadoValidacaoHitl {
+export function validarRascunhoHitl(
+  rascunho: RascunhoHitl,
+  hoje?: string,
+): ResultadoValidacaoHitl {
   switch (rascunho.acao) {
     case "criar_lancamento":
-      return validarCriarLancamento(rascunho);
+      return validarCriarLancamento(rascunho, hoje);
     case "pagar_lancamento":
       return validarPagarLancamento(rascunho);
     case "pagar_fatura":

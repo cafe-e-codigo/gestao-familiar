@@ -13,6 +13,7 @@ import { UiMoneyInput } from "@/components/ui/UiMoneyInput";
 import { UiRadioGroup } from "@/components/ui/UiRadioGroup";
 import { UiSelect, type OpcaoSelect } from "@/components/ui/UiSelect";
 import { UiSwitch } from "@/components/ui/UiSwitch";
+import { useDate } from "@/composables/useDate";
 
 interface Props {
   rascunho: RascunhoHitl;
@@ -62,8 +63,13 @@ function CamposCriarLancamento({
   contas: ItemConta[];
   categorias: ItemCategoria[];
 }) {
+  const { formatarBR } = useDate();
   const campoId = (campo: string) => `${idPrefixo}-${campo}`;
   const erroId = (campo: string) => `${idPrefixo}-erro-${campo}`;
+  const notaDataHojeId = `${idPrefixo}-nota-data-hoje`;
+  const descricaoVencimento = erros.dataVencimento
+    ? `${erroId("vencimento")} ${notaDataHojeId}`
+    : notaDataHojeId;
   const opcoesTipo = [
     { valor: "saida", rotulo: "Saída", tom: "rose" as const },
     { valor: "entrada", rotulo: "Entrada", tom: "mint" as const },
@@ -135,14 +141,15 @@ function CamposCriarLancamento({
           <UiInput
             id={campoId("vencimento")}
             value={valor.dataVencimento}
-            onChange={(v) => {
-              const dataVencimento = String(v);
-              onChange({ ...valor, dataVencimento, data: dataVencimento });
-            }}
+            onChange={(v) => onChange({ ...valor, dataVencimento: String(v) })}
             type="date"
             erro={erros.dataVencimento}
             erroId={erroId("vencimento")}
+            aria-describedby={descricaoVencimento}
           />
+          <p id={notaDataHojeId} className="mt-1 text-[11px] text-zinc-600">
+            Lançamento registrado com a data de hoje ({formatarBR(valor.data)})
+          </p>
         </UiField>
       </div>
 
