@@ -1,0 +1,30 @@
+{
+  "harnesses": [
+    {
+      "id": "opencode",
+      "label": "OpenCode",
+      "native": "AGENTS.md + .opencode/skills + .opencode/agents + .opencode/commands",
+      "fallback": false,
+      "status": "native",
+      "outputs": [
+        "AGENTS.md",
+        ".opencode/skills",
+        ".opencode/agents",
+        ".opencode/commands"
+      ]
+    },
+    {
+      "id": "antigravity",
+      "label": "Antigravity",
+      "native": "AGENTS.md + .agents/rules + .agents/skills + .agents/agents",
+      "fallback": false,
+      "status": "native",
+      "outputs": [
+        "AGENTS.md",
+        ".agents/rules/bota-core.md",
+        ".agents/agents",
+        ".agents/skills"
+      ]
+    }
+  ]
+}

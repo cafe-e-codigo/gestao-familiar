@@ -1,0 +1,14 @@
+**/node_modules
+**/dist
+**/__pycache__
+**/.venv
+**/vendor
+.git
+**/.env
+**/.env.*
+!**/.env.example
+.bota
+*.log
+**/.next
+**/.nuxt
+**/.output

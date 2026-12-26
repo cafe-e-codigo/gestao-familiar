@@ -1,0 +1,128 @@
+{
+  "bota": {
+    "version": "0.3.0",
+    "acronym": "Bootstrap Orientado a Templates e Agentes"
+  },
+  "project": {
+    "name": "orcamento-familiar",
+    "description": "Gestão familiar e carteira de investimentos familiar",
+    "projectType": "monorepo",
+    "styling": "tailwind",
+    "uiLibrary": "shadcn",
+    "database": "postgres",
+    "architecture": "ddd",
+    "extras": [
+      "docker",
+      "ci",
+      "integration-tests",
+      "ui-ux",
+      "security-asvs"
+    ],
+    "harnesses": [
+      "opencode",
+      "antigravity"
+    ],
+    "stackKey": "ts::nest",
+    "stack": "apps/api: TypeScript + Node · NestJS | apps/web: TypeScript + Node · React + Vite",
+    "language": "monorepo",
+    "framework": null,
+    "monorepo": {
+      "apps": [
+        {
+          "id": "api",
+          "path": "apps/api",
+          "stackKey": "ts::nest",
+          "stack": "TypeScript + Node · NestJS"
+        },
+        {
+          "id": "web",
+          "path": "apps/web",
+          "stackKey": "ts::react",
+          "stack": "TypeScript + Node · React + Vite"
+        }
+      ]
+    }
+  },
+  "components": {
+    "skills": [
+      "planning-mode",
+      "brainstorming",
+      "writing-plans",
+      "executing-plans",
+      "test-driven-development",
+      "diagnosing-bugs",
+      "requesting-code-review",
+      "receiving-code-review",
+      "verification-before-completion",
+      "clean-architecture",
+      "architecture-ddd",
+      "domain-modeling",
+      "codebase-design",
+      "architecture-documentation",
+      "c4-model-architecture",
+      "clean-code-reusability",
+      "empirical-software-design",
+      "code-review-practices",
+      "secure-by-design",
+      "security-architecture-patterns",
+      "threat-modeler",
+      "owasp-top-10-2025",
+      "documentation-designer",
+      "framework-testing-javascript",
+      "framework-rest-api",
+      "api-design",
+      "framework-testing",
+      "ui-ux-principles",
+      "ui-design-craftsmanship",
+      "web-accessibility-wcag",
+      "appsec-owasp-asvs",
+      "sast-code-review",
+      "software-supply-chain-security",
+      "framework-react"
+    ],
+    "stackSkills": [
+      "framework-testing-javascript",
+      "framework-rest-api",
+      "api-design",
+      "framework-testing",
+      "ui-ux-principles",
+      "ui-design-craftsmanship",
+      "web-accessibility-wcag",
+      "appsec-owasp-asvs",
+      "sast-code-review",
+      "software-supply-chain-security",
+      "framework-react"
+    ],
+    "agents": [
+      "software-architect",
+      "project-reviewer",
+      "qa-testing-specialist",
+      "security-architect",
+      "documenter",
+      "backend-developer",
+      "ui-designer",
+      "ux-designer",
+      "frontend-developer"
+    ]
+  },
+  "recipe": {
+    "verify": [
+      "apps/api/package.json",
+      "apps/api/nest-cli.json",
+      "apps/api/src/main.ts",
+      "apps/api/src/database/database.module.ts",
+      "apps/api/docs/architecture/README.md",
+      "apps/web/package.json",
+      "apps/web/vite.config.*",
+      "apps/web/index.html",
+      "apps/web/src/main.tsx",
+      "apps/web/src/index.css",
+      "apps/web/components.json",
+      "apps/web/src/lib/utils.ts",
+      "apps/web/src/components/ui/button.tsx",
+      "apps/web/docs/architecture/README.md",
+      "docs/architecture/README.md"
+    ]
+  },
+  "createdAt": "2026-12-25T21:04:21.404Z"
+}

@@ -1,0 +1,413 @@
+@import "tailwindcss";
+@import "./assets/fonts/fonts.css"; /* Fontes self-hosted (.woff2) */
+
+/*
+ * Design system — Hand-Drawn Sketch (Papel, Tinta Nanquim e Marca-Texto)
+ * WCAG 2.2 AA:
+ *   - Tinta principal (#1f1f23) sobre papel (#faf7f0): > 14:1
+ *   - Grafite secundário (#52525b) sobre papel (#faf7f0): > 6.5:1
+ *   - Foco visível sólido (#047857): ~5.1:1 (nunca trêmulo)
+ */
+
+:root {
+  --background: #faf7f0;
+  --foreground: #1f1f23;
+  --card: #ffffff;
+  --card-foreground: #1f1f23;
+  --popover: #ffffff;
+  --popover-foreground: #1f1f23;
+  --primary: #1f1f23;
+  --primary-foreground: #ffffff;
+  --secondary: #f2ede1;
+  --secondary-foreground: #1f1f23;
+  --muted: #ece6d8;
+  --muted-foreground: #52525b;
+  --accent: #a7f3d0;
+  --accent-foreground: #064e3b;
+  --destructive: #e11d48;
+  --destructive-foreground: #4c0519;
+  --border: #1f1f23;
+  --input: #d6d0c4;
+  --ring: #047857;
+  --radius: 0.95rem;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) - 5px);
+  --radius-md: calc(var(--radius) - 3px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  html {
+    background: var(--background);
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+    margin: 0;
+    min-width: 320px;
+  }
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
+  /* Foco visível sólido e de alto contraste (WCAG 2.4.7 / 2.4.11) */
+  :focus-visible {
+    outline: 3px solid #047857;
+    outline-offset: 2px;
+  }
+}
+
+@layer utilities {
+  .font-display {
+    font-family: "Patrick Hand", "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+    letter-spacing: 0.015em;
+  }
+  .font-body {
+    font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  }
+  .font-mono-num {
+    font-family: "IBM Plex Mono", ui-monospace, "SFMono-Regular", monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Painéis e cartões com bordas limpas alinhadas ao Figma */
+  .nb-panel,
+  .sketch-panel {
+    border: 2px solid #1f1f23;
+    border-radius: 16px;
+    box-shadow: 4px 4px 0 #1f1f23;
+  }
+
+  /* Botões com borda nanquim limpa e leve inclinação no hover */
+  .nb-button,
+  .sketch-button {
+    border: 2px solid #1f1f23;
+    border-radius: 12px;
+    box-shadow: 3px 3px 0 #1f1f23;
+    transition:
+      transform 0.16s ease-out,
+      box-shadow 0.16s ease-out,
+      background-color 0.16s ease-out;
+  }
+  .nb-button:hover:not(:disabled),
+  .sketch-button:hover:not(:disabled) {
+    transform: translate(-1px, -1px) rotate(-0.6deg);
+    box-shadow: 4px 4px 0 #1f1f23;
+  }
+  .nb-button:active:not(:disabled),
+  .sketch-button:active:not(:disabled) {
+    transform: translate(2px, 2px) scale(0.98);
+    box-shadow: 1px 1px 0 #1f1f23;
+  }
+  .nb-button:disabled,
+  .sketch-button:disabled {
+    cursor: not-allowed;
+    opacity: 0.65;
+  }
+
+  .nb-chip,
+  .sketch-chip {
+    border: 1.5px solid #1f1f23;
+    border-radius: 8px;
+    box-shadow: 2px 2px 0 #1f1f23;
+  }
+
+  /* Controles de formulário (Hand-Drawn Sketch limpo e legível) */
+  .sketch-input {
+    border: 2px solid #1f1f23;
+    border-radius: 12px;
+    background-color: #ffffff;
+    box-shadow: 2px 2px 0 #1f1f23;
+    transition:
+      box-shadow 0.14s ease-out,
+      transform 0.14s ease-out,
+      border-color 0.14s ease-out,
+      background-color 0.14s ease-out;
+  }
+  .sketch-input:hover:not(:disabled):not(.sketch-input-disabled) {
+    box-shadow: 3px 3px 0 #1f1f23;
+  }
+  .sketch-input:focus-within:not(.sketch-input-disabled),
+  .sketch-input:focus:not(:disabled):not(.sketch-input-disabled) {
+    box-shadow: 3px 3px 0 #1f1f23;
+  }
+  .sketch-input-erro {
+    border-color: #e11d48;
+    background-color: #fff1f2;
+    box-shadow: 2px 2px 0 #e11d48;
+  }
+  .sketch-input-erro:hover:not(:disabled),
+  .sketch-input-erro:focus-within,
+  .sketch-input-erro:focus:not(:disabled) {
+    box-shadow: 3px 3px 0 #e11d48;
+  }
+  .sketch-input-disabled {
+    background-color: #ece6d8;
+    border-style: dashed;
+    border-color: rgba(31, 31, 35, 0.45);
+    box-shadow: none;
+    cursor: not-allowed;
+    opacity: 0.75;
+  }
+
+  .sketch-popover {
+    border: 2px solid #1f1f23;
+    border-radius: 14px;
+    background-color: #ffffff;
+    box-shadow: 4px 4px 0 #1f1f23;
+  }
+
+  .sketch-check-path {
+    stroke-dasharray: 24;
+    stroke-dashoffset: 24;
+    transition: stroke-dashoffset 0.18s ease-out;
+  }
+  .sketch-check-path--ativo {
+    stroke-dashoffset: 0;
+  }
+
+  .sketch-wobble {
+    filter: url(#sketch-wobble);
+  }
+
+  /* Fundo de caderno pontilhado */
+  .paper-grid {
+    background-color: #faf7f0;
+    background-image: radial-gradient(rgba(31, 31, 35, 0.12) 1px, transparent 1px);
+    background-size: 20px 20px;
+  }
+
+  /* Hachura diagonal sutil para destaque de cartões/seções */
+  .sketch-hachure {
+    background-image: repeating-linear-gradient(
+      -45deg,
+      rgba(31, 31, 35, 0.03),
+      rgba(31, 31, 35, 0.03) 2px,
+      transparent 2px,
+      transparent 10px
+    );
+  }
+
+  .grain {
+    position: relative;
+    overflow: hidden;
+  }
+  .grain::after {
+    content: "";
+    pointer-events: none;
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    opacity: 0.045;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.38'/%3E%3C/svg%3E");
+    mix-blend-mode: multiply;
+  }
+
+  .animate-rise {
+    animation: rise 0.4s cubic-bezier(0.23, 1, 0.32, 1) both;
+  }
+  .animate-rise-2 {
+    animation: rise 0.4s 0.06s cubic-bezier(0.23, 1, 0.32, 1) both;
+  }
+  .animate-rise-3 {
+    animation: rise 0.4s 0.12s cubic-bezier(0.23, 1, 0.32, 1) both;
+  }
+
+  .skip-link {
+    position: absolute;
+    left: -9999px;
+    top: 0;
+    z-index: 60;
+  }
+  .skip-link:focus {
+    left: 1rem;
+    top: 1rem;
+    background: #ffffff;
+    padding: 0.6rem 1rem;
+    border: 2px solid #1f1f23;
+    box-shadow: 3px 3px 0 #1f1f23;
+    font-weight: 700;
+    font-size: 0.875rem;
+  }
+
+  .skeleton {
+    background: linear-gradient(90deg, #ece6d8 25%, #faf7f0 50%, #ece6d8 75%);
+    background-size: 200% 100%;
+    animation: shimmer 1.4s linear infinite;
+    border-radius: 10px;
+    border: 1.5px dashed rgba(31, 31, 35, 0.2);
+  }
+
+  @keyframes shimmer {
+    from {
+      background-position: 200% 0;
+    }
+    to {
+      background-position: -200% 0;
+    }
+  }
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(10px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ---------- Estilos portados dos componentes Vue (scoped -> global) ---------- */
+
+.link-nav {
+  border: 2px solid transparent;
+  border-radius: 12px;
+  color: #3f3f46;
+  transition:
+    background-color 0.14s ease-out,
+    box-shadow 0.14s ease-out,
+    transform 0.14s ease-out;
+}
+
+.link-nav:hover {
+  background: #f2ede1;
+  color: #1f1f23;
+}
+
+.link-nav.link-nav-active {
+  border-color: #1f1f23;
+  background: #a7f3d0;
+  box-shadow: 3px 3px 0 #1f1f23;
+  color: #1f1f23;
+  font-weight: 700;
+}
+
+.link-nav.link-nav-active .nav-icone {
+  color: #064e3b;
+}
+
+.link-bottom {
+  border-top: 3px solid transparent;
+  color: #3f3f46;
+  transition: background-color 0.14s ease-out;
+}
+
+.link-bottom.link-bottom-active,
+.link-bottom.bottom-ativo {
+  border-top-color: #059669;
+  background: #f6f7f1;
+  color: #18181b;
+}
+
+.link-bottom.link-bottom-active .nav-icone,
+.link-bottom.bottom-ativo .nav-icone {
+  color: #059669;
+}
+
+.ui-menu {
+  position: fixed;
+  inset: 0 auto 0 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  width: min(20rem, 85vw);
+  max-width: none;
+  height: 100%;
+  max-height: 100%;
+  height: 100dvh;
+  max-height: 100dvh;
+}
+
+.ui-menu::backdrop {
+  background: rgba(24, 24, 27, 0.35);
+  backdrop-filter: blur(2px);
+}
+
+.ui-dialog {
+  background: transparent;
+  border: 0;
+  padding: 8px;
+  overflow: visible;
+  max-width: 33rem;
+  width: calc(100% - 1rem);
+  margin: auto;
+  color: inherit;
+}
+
+.ui-dialog::backdrop {
+  background: rgba(24, 24, 27, 0.35);
+  backdrop-filter: blur(2px);
+}
+
+.ui-dialog-body {
+  scrollbar-gutter: stable;
+}
+
+@media (max-width: 639px) {
+  .ui-dialog {
+    margin: auto 0 0;
+    width: 100%;
+    max-width: 100%;
+    padding: 8px 10px 10px;
+  }
+}
+
+.calc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 2.35rem;
+  border-radius: 0.65rem;
+  border: 2px solid #18181b;
+  box-shadow: 2px 2px 0 #18181b;
+  transition: transform 0.08s ease-out, box-shadow 0.08s ease-out;
+}
+
+.calc-btn:hover {
+  filter: brightness(0.97);
+}
+
+.calc-btn:active {
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0 #18181b;
+}

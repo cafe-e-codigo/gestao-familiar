@@ -1,0 +1,1 @@
+../../.bota/kit/commands/ship.md
