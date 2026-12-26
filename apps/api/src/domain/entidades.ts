@@ -332,12 +332,20 @@ export class Lancamento {
     return this.pagoEm !== null;
   }
 
-  /** Transição pendente → pago (comando, §8). */
-  pagar(agoraIso: string): Lancamento {
+  /**
+   * Transição pendente → pago (comando, §8).
+   * `pagoEmDia` opcional (`YYYY-MM-DD`) fixa a data efetiva ao meio-dia UTC,
+   * seguro para leitura em `America/Sao_Paulo` sem deslocar o dia de calendário.
+   */
+  pagar(agoraIso: string, pagoEmDia?: string): Lancamento {
     if (this.estaPago) {
       throw new LancamentoJaPagoError("Lançamento já está pago");
     }
-    return this.com({ pagoEm: agoraIso, atualizadoEm: agoraIso });
+    const pagoEm =
+      pagoEmDia === undefined
+        ? agoraIso
+        : `${Data.de(pagoEmDia).toString()}T12:00:00.000Z`;
+    return this.com({ pagoEm, atualizadoEm: agoraIso });
   }
 
   /** Transição pago → pendente (pré-requisito de editar pago, §8). */

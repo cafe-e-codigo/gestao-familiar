@@ -25,6 +25,7 @@ import {
   categoriaSchema,
   codigoProblemaSchema,
   confirmarImportacaoSchema,
+  confirmarPropostaBodySchema,
   confirmarPropostaRespostaSchema,
   contaSchema,
   conversaDetalheSchema,
@@ -37,6 +38,7 @@ import {
   criarLancamentoSchema,
   criarOperacaoSchema,
   enviarMensagemSchema,
+  eventoAssistenteStreamSchema,
   faturaQuerySchema,
   faturaResumoSchema,
   idParamSchema,
@@ -56,6 +58,7 @@ import {
   loginSchema,
   operacaoInvestimentoSchema,
   pagarFaturaSchema,
+  pagarLancamentoBodySchema,
   paginacaoQuerySchema,
   previaImportacaoRespostaSchema,
   primeiroAcessoSchema,
@@ -433,9 +436,17 @@ const doc = {
       post: {
         tags: ["lancamentos"],
         summary: "Transição pendente → pago (comando)",
+        description: "Sem body (ou sem pagoEm) usa o instante atual; pagoEm opcional YYYY-MM-DD define a data efetiva do pagamento.",
         parameters: [paramId],
+        requestBody: {
+          required: false,
+          content: {
+            "application/json": { schema: entrada(pagarLancamentoBodySchema) },
+          },
+        },
         responses: {
           "200": ok(lancamentoListaSchema, "lançamento pago"),
+          "400": problema("Problem400"),
           "401": problema("Problem401"),
           "404": problema("Problem404"),
           "409": problema("Problem409LancamentoPago"),
@@ -678,13 +689,48 @@ const doc = {
         },
       },
     },
+    "/assistente/conversas/{id}/mensagens/stream": {
+      post: {
+        tags: ["assistente"],
+        summary:
+          "Envia mensagem e transmite o turno em NDJSON (eventos progresso/final/erro)",
+        parameters: [paramId],
+        requestBody: json(enviarMensagemSchema),
+        responses: {
+          "200": {
+            description:
+              "Stream NDJSON — uma linha JSON por evento (progresso, final ou erro)",
+            content: {
+              "application/x-ndjson": {
+                schema: saida(eventoAssistenteStreamSchema),
+              },
+            },
+          },
+          "400": problema("Problem400"),
+          "401": problema("Problem401"),
+          "403": problema("Problem403"),
+          "404": problema("Problem404"),
+          "429": problema("Problem429"),
+          "503": problema("Problem503"),
+          "504": problema("Problem504"),
+        },
+      },
+    },
     "/assistente/propostas/{id}/confirmar": {
       post: {
         tags: ["assistente"],
-        summary: "Confirma e executa uma proposta HITL pendente",
+        summary:
+          "Confirma e executa uma proposta HITL pendente (payload editado opcional)",
         parameters: [paramId],
+        requestBody: {
+          required: false,
+          content: {
+            "application/json": { schema: entrada(confirmarPropostaBodySchema) },
+          },
+        },
         responses: {
           "200": ok(confirmarPropostaRespostaSchema),
+          "400": problema("Problem400"),
           "401": problema("Problem401"),
           "403": problema("Problem403"),
           "404": problema("Problem404"),
@@ -909,7 +955,9 @@ const doc = {
       ConversaDetalhe: saida(conversaDetalheSchema),
       EnviarMensagem: entrada(enviarMensagemSchema),
       TurnoAssistenteResposta: saida(turnoAssistenteRespostaSchema),
+      EventoAssistenteStream: saida(eventoAssistenteStreamSchema),
       PropostaHitl: saida(propostaHitlSchema),
+      ConfirmarPropostaBody: entrada(confirmarPropostaBodySchema),
       ConfirmarPropostaResposta: saida(confirmarPropostaRespostaSchema),
       CancelarPropostaResposta: saida(cancelarPropostaRespostaSchema),
       AtivoCarteira: saida(ativoCarteiraSchema),

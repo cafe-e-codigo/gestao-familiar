@@ -76,6 +76,24 @@ const zodEm =
 
 /** `@ZodBody(criarContaSchema)` — body validado; erro → 400 antes do handler. */
 export const ZodBody = zodEm("body");
+
+/**
+ * Body opcional: requisição sem corpo/conteúdo é tratada como `{}` antes de
+ * passar pelo schema (ideal para endpoints que aceitam body vazio + campos opcionais).
+ */
+export const ZodBodyOpcional = (schema: ZodType): ParameterDecorator => {
+  const fabrica = createParamDecorator(
+    (_data: unknown, contexto: ExecutionContext): unknown => {
+      const requisicao = contexto
+        .switchToHttp()
+        .getRequest<Record<string, unknown>>();
+      const valor = requisicao.body === undefined ? {} : requisicao.body;
+      const pipe = new StandardSchemaValidationPipe(schema, "body");
+      return pipe.transform(valor);
+    },
+  );
+  return fabrica();
+};
 /** `@ZodQuery(listaQuerySchema)` — query string validada e tipada. */
 export const ZodQuery = zodEm("query");
 /** `@ZodParam(idParamSchema)` — params de rota (coerce do string). */

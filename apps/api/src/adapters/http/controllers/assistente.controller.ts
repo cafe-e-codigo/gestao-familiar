@@ -8,19 +8,24 @@ import {
   Get,
   HttpCode,
   Post,
+  Res,
   UseGuards,
 } from "@nestjs/common";
+import type { Response } from "express";
 import {
+  confirmarPropostaBodySchema,
   criarConversaBodySchema,
   enviarMensagemSchema,
   idParamSchema,
 } from "orcamento-familiar-contracts";
 import type {
   CancelarPropostaResposta,
+  ConfirmarPropostaBody,
   ConfirmarPropostaResposta,
   ConversaDetalhe,
   ConversaResumo,
   EnviarMensagem,
+  EventoAssistenteStream,
   MensagemIa as MensagemIaDto,
   PropostaHitl as PropostaHitlDto,
   RadarResposta,
@@ -34,7 +39,11 @@ import type {
   PropostaHitl,
 } from "../../../application/index.js";
 import { AssistenteSegurancaGuard } from "../assistente-seguranca.guard.js";
-import { AtorParam, ZodBody, ZodParam } from "../validacao.js";
+import {
+  formatarExcecaoParaLog,
+  traduzirParaProblem,
+} from "../exception-filter.js";
+import { AtorParam, ZodBody, ZodBodyOpcional, ZodParam } from "../validacao.js";
 
 const paraConversaDto = (c: ConversaIa): ConversaResumo => ({
   id: c.id,
@@ -69,6 +78,18 @@ const paraPropostaDto = (p: PropostaHitl): PropostaHitlDto => ({
   expiraEm: p.expiraEm,
   executadaEm: p.executadaEm,
   criadoEm: p.criadoEm,
+});
+
+const paraTurnoDto = (turno: {
+  conversa: ConversaIa;
+  mensagemUsuario: MensagemIa;
+  mensagemAssistente: MensagemIa;
+  propostas: PropostaHitl[];
+}): TurnoAssistenteResposta => ({
+  conversa: paraConversaDto(turno.conversa),
+  mensagemUsuario: paraMensagemDto(turno.mensagemUsuario),
+  mensagemAssistente: paraMensagemDto(turno.mensagemAssistente),
+  propostas: turno.propostas.map(paraPropostaDto),
 });
 
 @Controller("assistente")
@@ -125,13 +146,66 @@ export class AssistenteController {
     @ZodParam(idParamSchema) params: { id: number },
     @ZodBody(enviarMensagemSchema) body: EnviarMensagem,
   ): Promise<TurnoAssistenteResposta> {
-    const turno = await this.casos.enviarMensagem(ator, params.id, body.conteudo);
-    return {
-      conversa: paraConversaDto(turno.conversa),
-      mensagemUsuario: paraMensagemDto(turno.mensagemUsuario),
-      mensagemAssistente: paraMensagemDto(turno.mensagemAssistente),
-      propostas: turno.propostas.map(paraPropostaDto),
+    const turno = await this.casos.enviarMensagem(
+      ator,
+      params.id,
+      body.conteudo,
+      body.contexto,
+    );
+    return paraTurnoDto(turno);
+  }
+
+  @Post("conversas/:id/mensagens/stream")
+  @HttpCode(200)
+  async enviarMensagemStream(
+    @AtorParam() ator: Ator,
+    @ZodParam(idParamSchema) params: { id: number },
+    @ZodBody(enviarMensagemSchema) body: EnviarMensagem,
+    @Res() resposta: Response,
+  ): Promise<void> {
+    resposta.status(200);
+    resposta.setHeader("Content-Type", "application/x-ndjson; charset=utf-8");
+    resposta.setHeader("Cache-Control", "no-cache");
+    resposta.setHeader("X-Accel-Buffering", "no");
+
+    let encerrado = false;
+    const escrever = (evento: EventoAssistenteStream): void => {
+      if (encerrado || resposta.writableEnded || resposta.destroyed) return;
+      resposta.write(`${JSON.stringify(evento)}\n`);
     };
+
+    try {
+      const turno = await this.casos.enviarMensagem(
+        ator,
+        params.id,
+        body.conteudo,
+        body.contexto,
+        (progresso) => {
+          escrever({ tipo: "progresso", ...progresso });
+        },
+      );
+      escrever({ tipo: "final", turno: paraTurnoDto(turno) });
+    } catch (erro) {
+      const problem = traduzirParaProblem(
+        erro,
+        `/api/assistente/conversas/${params.id}/mensagens/stream`,
+      );
+      if (problem.status >= 500) {
+        console.error("[erro-5xx-stream]", formatarExcecaoParaLog(erro));
+      }
+      escrever({
+        tipo: "erro",
+        status: problem.status,
+        detail: problem.detail ?? null,
+        code: problem.code ?? null,
+        ...(problem.errors !== undefined ? { errosCampo: problem.errors } : {}),
+      });
+    } finally {
+      encerrado = true;
+      if (!resposta.writableEnded) {
+        resposta.end();
+      }
+    }
   }
 
   @Post("propostas/:id/confirmar")
@@ -139,8 +213,9 @@ export class AssistenteController {
   async confirmarProposta(
     @AtorParam() ator: Ator,
     @ZodParam(idParamSchema) params: { id: number },
+    @ZodBodyOpcional(confirmarPropostaBodySchema) body: ConfirmarPropostaBody,
   ): Promise<ConfirmarPropostaResposta> {
-    const res = await this.casos.confirmarProposta(ator, params.id);
+    const res = await this.casos.confirmarProposta(ator, params.id, body.payload);
     return {
       proposta: paraPropostaDto(res.proposta),
       resultado: res.resultado,

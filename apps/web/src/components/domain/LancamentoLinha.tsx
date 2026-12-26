@@ -58,7 +58,7 @@ export function LancamentoLinha({
   const rotaDetalheFatura = fatura
     ? {
         pathname: "/cartoes",
-        search: `?cartaoId=${fatura.cartaoId}&m=${encodeURIComponent(fatura.competencia)}`,
+        search: `?cartao=${fatura.cartaoId}&m=${encodeURIComponent(fatura.competencia)}`,
       }
     : "/cartoes";
 

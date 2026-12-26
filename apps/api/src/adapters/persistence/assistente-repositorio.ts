@@ -748,6 +748,54 @@ export class AssistenteRepositorioPostgres implements AssistenteRepositorio {
     return res.rows[0] ? mapearProposta(res.rows[0]) : null;
   }
 
+  async atualizarPayloadPropostaPendente(
+    ownerId: number,
+    propostaId: number,
+    dados: {
+      payloadSnapshot: Record<string, unknown>;
+      payloadHash: string;
+      resumoLegivel: string;
+      destaqueAtencao: boolean;
+    },
+  ): Promise<PropostaHitl | null> {
+    const res = await this.conexao.query<{
+      id: string | number;
+      conversa_id: string | number | null;
+      usuario_id: string | number;
+      acao: string;
+      payload_snapshot: Record<string, unknown>;
+      payload_hash: string;
+      resumo_legivel: string;
+      destaque_atencao: boolean;
+      status: string;
+      chave_idempotencia: string;
+      expira_em: string;
+      executada_em: string | null;
+      criado_em: string;
+    }>(
+      `UPDATE ia_proposta_hitl
+          SET payload_snapshot = $3::jsonb,
+              payload_hash = $4,
+              resumo_legivel = $5,
+              destaque_atencao = $6
+        WHERE id = $1
+          AND usuario_id = $2
+          AND status = 'pendente'
+        RETURNING id, conversa_id, usuario_id, acao, payload_snapshot, payload_hash,
+                  resumo_legivel, destaque_atencao, status, chave_idempotencia,
+                  expira_em, executada_em, criado_em`,
+      [
+        propostaId,
+        ownerId,
+        JSON.stringify(dados.payloadSnapshot),
+        dados.payloadHash,
+        dados.resumoLegivel,
+        dados.destaqueAtencao,
+      ],
+    );
+    return res.rows[0] ? mapearProposta(res.rows[0]) : null;
+  }
+
   async registrarAuditoria(dados: RegistroAuditoriaIa): Promise<void> {
     await this.conexao.query(
       `INSERT INTO ia_auditoria

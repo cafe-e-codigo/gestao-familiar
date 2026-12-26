@@ -632,8 +632,12 @@ export class LancamentosCasos {
     await this.lancamentos.remover(ator.usuarioId, id);
   }
 
-  async pagar(ator: Ator, id: number): Promise<LinhaLancamentoLista> {
-    return this.transicao(ator, id, (l, agora) => l.pagar(agora));
+  async pagar(
+    ator: Ator,
+    id: number,
+    pagoEmDia?: string,
+  ): Promise<LinhaLancamentoLista> {
+    return this.transicao(ator, id, (l, agora) => l.pagar(agora, pagoEmDia));
   }
 
   async desfazerPagamento(ator: Ator, id: number): Promise<LinhaLancamentoLista> {

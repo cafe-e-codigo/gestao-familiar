@@ -142,6 +142,13 @@ export const excluirLancamentoQuerySchema = z.object({
   escopo: escopoSerieSchema.optional(),
 });
 
+/** `POST /lancamentos/:id/pagar` — body opcional com data efetiva do pagamento (YYYY-MM-DD). */
+export const pagarLancamentoBodySchema = z
+  .object({
+    pagoEm: dataSchema.optional(),
+  })
+  .strict();
+
 /**
  * `GET /lancamentos` — §5.4/§5.5: `page, pageSize, status, order, m`.
  * No P0 o front NÃO envia `m` na lista (veredito do Lex, rodada3:53 — filtro nasce no P1).
@@ -196,6 +203,7 @@ export type EscopoSerie = z.infer<typeof escopoSerieSchema>;
 export type CriarLancamento = z.infer<typeof criarLancamentoSchema>;
 export type AtualizarLancamento = z.infer<typeof atualizarLancamentoSchema>;
 export type ExcluirLancamentoQuery = z.infer<typeof excluirLancamentoQuerySchema>;
+export type PagarLancamentoBody = z.infer<typeof pagarLancamentoBodySchema>;
 export type ListaLancamentosQuery = z.infer<typeof listaLancamentosQuerySchema>;
 export type FaturaAgrupada = z.infer<typeof faturaAgrupadaSchema>;
 export type LancamentoLista = z.infer<typeof lancamentoListaSchema>;

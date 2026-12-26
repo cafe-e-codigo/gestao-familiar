@@ -76,13 +76,59 @@ const typeDoStatus = (status: number): string => {
   return "/problems/internal-error";
 };
 
+function montarProblem(
+  status: number,
+  instance: string,
+  detail: string,
+  extra: { code?: Problem["code"]; errors?: Problem["errors"] },
+): Problem {
+  const type = typeDoStatus(status);
+  return {
+    type,
+    title: TITULOS[type] ?? "Erro",
+    status,
+    detail,
+    instance,
+    ...extra,
+  };
+}
+
+/** Traduz qualquer exceção para o corpo RFC 9457 (reuso no stream NDJSON). */
+export function traduzirParaProblem(exception: unknown, instance: string): Problem {
+  if (exception instanceof ErroDeValidacao) {
+    return montarProblem(400, instance, "Falha de validação da requisição", {
+      errors: exception.errors,
+    });
+  }
+
+  if (exception instanceof ErroDeDominio) {
+    return montarProblem(exception.status, instance, exception.message, {
+      code: exception.code,
+    });
+  }
+
+  if (exception instanceof HttpException) {
+    const status = exception.getStatus();
+    const corpo = exception.getResponse();
+    const detail =
+      typeof corpo === "string"
+        ? corpo
+        : typeof corpo === "object" && corpo !== null && "message" in corpo
+          ? String((corpo as { message: unknown }).message)
+          : exception.message;
+    return montarProblem(status, instance, detail, {});
+  }
+
+  return montarProblem(500, instance, "Erro interno do servidor", {});
+}
+
 @Catch()
 export class FiltroDeExcecoes implements ExceptionFilter {
   catch(exception: unknown, host: ArgumentsHost): void {
     const resposta = host.switchToHttp().getResponse<Response>();
     const requisicao = host.switchToHttp().getRequest<{ originalUrl: string }>();
 
-    const problem = this.traduzir(exception, requisicao.originalUrl);
+    const problem = traduzirParaProblem(exception, requisicao.originalUrl);
 
     if (problem.status >= 500) {
       // log server-side; o corpo nunca leva stacktrace (§7) e o log mascara segredos
@@ -92,50 +138,5 @@ export class FiltroDeExcecoes implements ExceptionFilter {
       .status(problem.status)
       .type("application/problem+json")
       .json(problem satisfies Problem);
-  }
-
-  private traduzir(exception: unknown, instance: string): Problem {
-    if (exception instanceof ErroDeValidacao) {
-      return this.montar(400, instance, "Falha de validação da requisição", {
-        errors: exception.errors,
-      });
-    }
-
-    if (exception instanceof ErroDeDominio) {
-      return this.montar(exception.status, instance, exception.message, {
-        code: exception.code,
-      });
-    }
-
-    if (exception instanceof HttpException) {
-      const status = exception.getStatus();
-      const corpo = exception.getResponse();
-      const detail =
-        typeof corpo === "string"
-          ? corpo
-          : typeof corpo === "object" && corpo !== null && "message" in corpo
-            ? String((corpo as { message: unknown }).message)
-            : exception.message;
-      return this.montar(status, instance, detail, {});
-    }
-
-    return this.montar(500, instance, "Erro interno do servidor", {});
-  }
-
-  private montar(
-    status: number,
-    instance: string,
-    detail: string,
-    extra: { code?: Problem["code"]; errors?: Problem["errors"] },
-  ): Problem {
-    const type = typeDoStatus(status);
-    return {
-      type,
-      title: TITULOS[type] ?? "Erro",
-      status,
-      detail,
-      instance,
-      ...extra,
-    };
   }
 }

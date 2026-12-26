@@ -1,8 +1,13 @@
 import type {
+  ContextoAssistente,
   ConversaResumo,
+  EtapaProgressoAssistente,
+  EventoErroAssistente,
   MensagemIa,
+  Problem,
   PropostaHitl,
   RadarResposta,
+  TurnoAssistenteResposta,
 } from "orcamento-familiar-contracts";
 import { ErroApi } from "@/api/http";
 import { assistente as apiAssistente } from "@/api/modules/assistente";
@@ -52,6 +57,45 @@ export function traduzirErroApi(erro: unknown, fallback: string): string {
   }
 }
 
+function traduzirEventoErro(evento: EventoErroAssistente): string {
+  const problema: Problem = {
+    type: "/problems/assistente-stream",
+    title: "Erro do assistente",
+    status: evento.status,
+    ...(evento.detail != null ? { detail: evento.detail } : {}),
+    ...(evento.code != null ? { code: evento.code } : {}),
+    ...(evento.errosCampo ? { errors: evento.errosCampo } : {}),
+  };
+  return traduzirErroApi(
+    new ErroApi(evento.status, problema),
+    "Não foi possível concluir a resposta do assistente.",
+  );
+}
+
+/**
+ * Fallback para o endpoint normal apenas quando o endpoint de stream
+ * inequivocamente não existe (404/405/501). Falhas de rede, timeout, 5xx,
+ * stream vazio ou malformado NÃO disparam reenvio automático — isso evita
+ * duplicar o turno caso o servidor já tenha persistido a mensagem.
+ */
+function deveTentarFallbackStream(erro: unknown): boolean {
+  if (!(erro instanceof ErroApi)) return false;
+  if (erro.ehRede) return false;
+  return erro.status === 404 || erro.status === 405 || erro.status === 501;
+}
+
+/** Indica que o envio pode ter sido persistido antes da falha (não reenviar às cegas). */
+function ehFalhaIncerta(erro: unknown): boolean {
+  if (!(erro instanceof ErroApi)) return true;
+  if (erro.ehRede) return true;
+  return erro.status === 0 || erro.status >= 500;
+}
+
+export interface ProgressoAssistenteEstado {
+  etapa: EtapaProgressoAssistente;
+  detalhe?: string;
+}
+
 export interface AssistenteEstado {
   aberta: boolean;
   radar: RadarResposta | null;
@@ -64,10 +108,15 @@ export interface AssistenteEstado {
   propostas: PropostaHitl[];
   carregandoConversa: boolean;
   enviandoMensagem: boolean;
+  progresso: ProgressoAssistenteEstado | null;
+  ultimaPergunta: string | null;
   removendoConversa: boolean;
   processandoPropostaId: number | null;
   erroChat: string | null;
   erroProposta: string | null;
+  erroPropostaId: number | null;
+  /** O último envio falhou de forma ambígua e pode ter sido persistido no servidor. */
+  resultadoIncerto: boolean;
 }
 
 export const assistenteStore = createStore<AssistenteEstado>({
@@ -82,16 +131,32 @@ export const assistenteStore = createStore<AssistenteEstado>({
   propostas: [],
   carregandoConversa: false,
   enviandoMensagem: false,
+  progresso: null,
+  ultimaPergunta: null,
   removendoConversa: false,
   processandoPropostaId: null,
   erroChat: null,
   erroProposta: null,
+  erroPropostaId: null,
+  resultadoIncerto: false,
 });
 
+function mesclarConversa(nova: ConversaResumo, existente?: ConversaResumo | null): ConversaResumo {
+  if (!existente) return nova;
+  return { ...nova, titulo: nova.titulo ?? existente.titulo };
+}
+
 function atualizarListaConversas(conversa: ConversaResumo) {
-  assistenteStore.setState((estado) => ({
-    conversas: [conversa, ...estado.conversas.filter((c) => c.id !== conversa.id)],
-  }));
+  assistenteStore.setState((estado) => {
+    const existente = estado.conversas.find((c) => c.id === conversa.id);
+    const mesclada = mesclarConversa(conversa, existente);
+    if (existente) {
+      return {
+        conversas: estado.conversas.map((c) => (c.id === conversa.id ? mesclada : c)),
+      };
+    }
+    return { conversas: [mesclada, ...estado.conversas] };
+  });
 }
 
 function atualizarPropostaLocal(atualizada: PropostaHitl) {
@@ -104,6 +169,32 @@ function atualizarPropostaLocal(atualizada: PropostaHitl) {
     }
     return { propostas: [...estado.propostas, atualizada] };
   });
+}
+
+function aplicarTurno(turno: TurnoAssistenteResposta, conversaAlvoId: number) {
+  const estado = assistenteStore.getState();
+  const aindaAtiva = estado.conversaAtiva?.id === conversaAlvoId;
+  const existenteNaLista = estado.conversas.find((c) => c.id === conversaAlvoId) ?? null;
+  const conversa = mesclarConversa(
+    turno.conversa,
+    aindaAtiva ? estado.conversaAtiva : existenteNaLista,
+  );
+  assistenteStore.setState((atual) => {
+    // A conversa ativa pode ter mudado durante o streaming: não sequestrar a tela atual.
+    if (atual.conversaAtiva?.id !== conversaAlvoId) return {};
+    const idsExistentes = new Set(atual.mensagens.map((m) => m.id));
+    const novasMensagens = [turno.mensagemUsuario, turno.mensagemAssistente].filter(
+      (mensagem) => !idsExistentes.has(mensagem.id),
+    );
+    return {
+      conversaAtiva: conversa,
+      mensagens: [...atual.mensagens, ...novasMensagens],
+    };
+  });
+  atualizarListaConversas(conversa);
+  if (assistenteStore.getState().conversaAtiva?.id === conversaAlvoId) {
+    for (const prop of turno.propostas) atualizarPropostaLocal(prop);
+  }
 }
 
 export const assistente = {
@@ -123,7 +214,15 @@ export const assistente = {
   },
 
   async selecionarConversa(id: number) {
-    assistenteStore.setState({ carregandoConversa: true, erroChat: null, erroProposta: null });
+    assistenteStore.setState({
+      carregandoConversa: true,
+      erroChat: null,
+      erroProposta: null,
+      erroPropostaId: null,
+      progresso: null,
+      ultimaPergunta: null,
+      resultadoIncerto: false,
+    });
     try {
       const detalhe = await apiAssistente.obterConversa(id);
       assistenteStore.setState({
@@ -165,6 +264,10 @@ export const assistente = {
       propostas: [],
       erroChat: null,
       erroProposta: null,
+      erroPropostaId: null,
+      progresso: null,
+      ultimaPergunta: null,
+      resultadoIncerto: false,
     });
   },
 
@@ -186,11 +289,17 @@ export const assistente = {
     else assistente.abrir();
   },
 
-  async enviarMensagem(conteudo: string): Promise<boolean> {
+  async enviarMensagem(conteudo: string, contexto?: ContextoAssistente): Promise<boolean> {
     const texto = conteudo.trim();
     if (!texto || assistenteStore.getState().enviandoMensagem) return false;
 
-    assistenteStore.setState({ enviandoMensagem: true, erroChat: null });
+    assistenteStore.setState({
+      enviandoMensagem: true,
+      erroChat: null,
+      progresso: null,
+      ultimaPergunta: texto,
+      resultadoIncerto: false,
+    });
     try {
       let conversaId = assistenteStore.getState().conversaAtiva?.id;
       if (!conversaId) {
@@ -199,22 +308,86 @@ export const assistente = {
         atualizarListaConversas(criada);
         conversaId = criada.id;
       }
+      const conversaAlvoId = conversaId;
 
-      const resposta = await apiAssistente.enviarMensagem(conversaId, texto);
-      assistenteStore.setState((estado) => ({
-        conversaAtiva: resposta.conversa,
-        mensagens: [...estado.mensagens, resposta.mensagemUsuario, resposta.mensagemAssistente],
-      }));
-      atualizarListaConversas(resposta.conversa);
-      for (const prop of resposta.propostas) atualizarPropostaLocal(prop);
-      return true;
+      let recebeuEvento = false;
+      let finalRecebido = false;
+      let erroEvento: EventoErroAssistente | null = null;
+      let erroTransporte: unknown = null;
+
+      try {
+        await apiAssistente.enviarMensagemStream(
+          conversaAlvoId,
+          texto,
+          contexto,
+          (evento) => {
+            recebeuEvento = true;
+            if (evento.tipo === "progresso") {
+              assistenteStore.setState({
+                progresso: {
+                  etapa: evento.etapa,
+                  ...(evento.detalhe ? { detalhe: evento.detalhe } : {}),
+                },
+              });
+              return;
+            }
+            if (evento.tipo === "final") {
+              finalRecebido = true;
+              aplicarTurno(evento.turno, conversaAlvoId);
+              return;
+            }
+            erroEvento = evento;
+          },
+        );
+      } catch (erro) {
+        erroTransporte = erro;
+      }
+
+      if (recebeuEvento) {
+        if (erroEvento) {
+          const eventoErro: EventoErroAssistente = erroEvento;
+          assistenteStore.setState({
+            erroChat: traduzirEventoErro(eventoErro),
+            resultadoIncerto: eventoErro.status >= 500,
+          });
+          return false;
+        }
+        if (!finalRecebido) {
+          if (erroTransporte !== null) throw erroTransporte;
+          assistenteStore.setState({
+            erroChat:
+              "A resposta do assistente foi interrompida antes do final. Tente novamente.",
+            resultadoIncerto: true,
+          });
+          return false;
+        }
+        assistenteStore.setState({ ultimaPergunta: null, resultadoIncerto: false });
+        return true;
+      }
+
+      // Somente endpoint de stream ausente (404/405/501) usa o endpoint normal.
+      // Rede/timeout/5xx/stream vazio/linhas inválidas falham sem reenvio automático.
+      if (erroTransporte !== null && deveTentarFallbackStream(erroTransporte)) {
+        const turno = await apiAssistente.enviarMensagem(conversaAlvoId, texto, contexto);
+        aplicarTurno(turno, conversaAlvoId);
+        assistenteStore.setState({ ultimaPergunta: null, resultadoIncerto: false });
+        return true;
+      }
+      if (erroTransporte !== null) throw erroTransporte;
+      assistenteStore.setState({
+        erroChat:
+          "A resposta do assistente chegou vazia ou inválida. Tente novamente.",
+        resultadoIncerto: true,
+      });
+      return false;
     } catch (erro) {
       assistenteStore.setState({
         erroChat: traduzirErroApi(erro, "Não foi possível enviar a mensagem."),
+        resultadoIncerto: ehFalhaIncerta(erro),
       });
       return false;
     } finally {
-      assistenteStore.setState({ enviandoMensagem: false });
+      assistenteStore.setState({ enviandoMensagem: false, progresso: null });
     }
   },
 
@@ -237,6 +410,8 @@ export const assistente = {
     } catch (erro) {
       assistenteStore.setState({
         erroChat: traduzirErroApi(erro, "Não foi possível excluir a conversa."),
+        ultimaPergunta: null,
+        resultadoIncerto: false,
       });
       return false;
     } finally {
@@ -273,6 +448,8 @@ export const assistente = {
     } catch (erro) {
       assistenteStore.setState({
         erroChat: traduzirErroApi(erro, "Não foi possível limpar todas as conversas antigas."),
+        ultimaPergunta: null,
+        resultadoIncerto: false,
       });
       return removidas;
     } finally {
@@ -280,19 +457,26 @@ export const assistente = {
     }
   },
 
-  async confirmarProposta(propostaId: number) {
-    if (assistenteStore.getState().processandoPropostaId !== null) return;
-    assistenteStore.setState({ processandoPropostaId: propostaId, erroProposta: null });
+  async confirmarProposta(
+    propostaId: number,
+    payload?: Record<string, unknown>,
+  ): Promise<boolean> {
+    if (assistenteStore.getState().processandoPropostaId !== null) return false;
+    assistenteStore.setState({
+      processandoPropostaId: propostaId,
+      erroProposta: null,
+      erroPropostaId: null,
+    });
     try {
-      const resposta = await apiAssistente.confirmarProposta(propostaId);
+      const resposta = await apiAssistente.confirmarProposta(propostaId, payload);
       atualizarPropostaLocal(resposta.proposta);
       invalidacao.invalidar();
       void assistente.carregarRadar();
       toast.mostrar("Ação confirmada e executada com sucesso.", "sucesso");
+      return true;
     } catch (erro) {
-      assistenteStore.setState({
-        erroProposta: traduzirErroApi(erro, "Não foi possível confirmar a proposta."),
-      });
+      const mensagem = traduzirErroApi(erro, "Não foi possível confirmar a proposta.");
+      assistenteStore.setState({ erroProposta: mensagem, erroPropostaId: propostaId });
       if (erro instanceof ErroApi && (erro.status === 410 || erro.status === 409)) {
         const estado = assistenteStore.getState();
         const atual = estado.propostas.find((p) => p.id === propostaId);
@@ -302,26 +486,32 @@ export const assistente = {
           void assistente.selecionarConversa(estado.conversaAtiva.id);
         }
       }
+      return false;
     } finally {
       assistenteStore.setState({ processandoPropostaId: null });
     }
   },
 
-  async cancelarProposta(propostaId: number) {
-    if (assistenteStore.getState().processandoPropostaId !== null) return;
-    assistenteStore.setState({ processandoPropostaId: propostaId, erroProposta: null });
+  async cancelarProposta(propostaId: number): Promise<boolean> {
+    if (assistenteStore.getState().processandoPropostaId !== null) return false;
+    assistenteStore.setState({
+      processandoPropostaId: propostaId,
+      erroProposta: null,
+      erroPropostaId: null,
+    });
     try {
       const resposta = await apiAssistente.cancelarProposta(propostaId);
       atualizarPropostaLocal(resposta.proposta);
       toast.mostrar("Proposta cancelada.", "info");
+      return true;
     } catch (erro) {
-      assistenteStore.setState({
-        erroProposta: traduzirErroApi(erro, "Não foi possível cancelar a proposta."),
-      });
+      const mensagem = traduzirErroApi(erro, "Não foi possível cancelar a proposta.");
+      assistenteStore.setState({ erroProposta: mensagem, erroPropostaId: propostaId });
       if (erro instanceof ErroApi && (erro.status === 410 || erro.status === 409)) {
         const estado = assistenteStore.getState();
         if (estado.conversaAtiva) void assistente.selecionarConversa(estado.conversaAtiva.id);
       }
+      return false;
     } finally {
       assistenteStore.setState({ processandoPropostaId: null });
     }

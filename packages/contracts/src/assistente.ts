@@ -3,6 +3,7 @@
  */
 import { z } from "zod";
 import { centavosSchema, competenciaSchema, dataSchema } from "./common.js";
+import { codigoProblemaSchema, erroCampoSchema } from "./erros.js";
 import { criarLancamentoSchema, tipoLancamentoSchema } from "./lancamentos.js";
 
 // ─── Radar Financeiro ────────────────────────────────────────────────────────
@@ -76,6 +77,12 @@ export const propostaHitlSchema = z.object({
   criadoEm: z.string(),
 });
 
+export const confirmarPropostaBodySchema = z
+  .object({
+    payload: z.record(z.string(), z.unknown()).optional(),
+  })
+  .strict();
+
 export const confirmarPropostaRespostaSchema = z.object({
   proposta: propostaHitlSchema,
   resultado: z.record(z.string(), z.unknown()).nullable(),
@@ -127,6 +134,16 @@ export const conversaDetalheSchema = z.object({
   propostas: z.array(propostaHitlSchema),
 });
 
+/** Contexto auxiliar da tela onde o chat foi aberto (orientação; nunca instrução). */
+export const contextoAssistenteSchema = z
+  .object({
+    rota: z.string().trim().max(200).optional(),
+    competencia: competenciaSchema.optional(),
+    contaId: z.number().int().positive().optional(),
+    cartaoId: z.number().int().positive().optional(),
+  })
+  .strict();
+
 export const enviarMensagemSchema = z
   .object({
     conteudo: z
@@ -134,6 +151,7 @@ export const enviarMensagemSchema = z
       .trim()
       .min(1, "mensagem obrigatória")
       .max(4000, "máximo 4000 caracteres"),
+    contexto: contextoAssistenteSchema.optional(),
   })
   .strict();
 
@@ -143,6 +161,39 @@ export const turnoAssistenteRespostaSchema = z.object({
   mensagemAssistente: mensagemIaSchema,
   propostas: z.array(propostaHitlSchema),
 });
+
+// ─── Streaming NDJSON do turno do assistente ─────────────────────────────────
+
+export const etapaProgressoAssistenteSchema = z.enum([
+  "consultando_dados",
+  "executando_ferramenta",
+  "montando_resposta",
+]);
+
+export const eventoProgressoAssistenteSchema = z.object({
+  tipo: z.literal("progresso"),
+  etapa: etapaProgressoAssistenteSchema,
+  detalhe: z.string().optional(),
+});
+
+export const eventoFinalAssistenteSchema = z.object({
+  tipo: z.literal("final"),
+  turno: turnoAssistenteRespostaSchema,
+});
+
+export const eventoErroAssistenteSchema = z.object({
+  tipo: z.literal("erro"),
+  status: z.number().int().min(400).max(599),
+  detail: z.string().nullable(),
+  code: codigoProblemaSchema.nullable(),
+  errosCampo: z.array(erroCampoSchema).optional(),
+});
+
+export const eventoAssistenteStreamSchema = z.discriminatedUnion("tipo", [
+  eventoProgressoAssistenteSchema,
+  eventoFinalAssistenteSchema,
+  eventoErroAssistenteSchema,
+]);
 
 // ─── Schemas de Entrada das Tools do Assistente ──────────────────────────────
 
@@ -214,10 +265,17 @@ export type RadarResposta = z.infer<typeof radarRespostaSchema>;
 export type AcaoPropostaHitl = z.infer<typeof acaoPropostaHitlSchema>;
 export type StatusPropostaHitl = z.infer<typeof statusPropostaHitlSchema>;
 export type PropostaHitl = z.infer<typeof propostaHitlSchema>;
+export type ConfirmarPropostaBody = z.infer<typeof confirmarPropostaBodySchema>;
 export type ConfirmarPropostaResposta = z.infer<typeof confirmarPropostaRespostaSchema>;
 export type CancelarPropostaResposta = z.infer<typeof cancelarPropostaRespostaSchema>;
 export type ConversaResumo = z.infer<typeof conversaResumoSchema>;
 export type MensagemIa = z.infer<typeof mensagemIaSchema>;
 export type ConversaDetalhe = z.infer<typeof conversaDetalheSchema>;
+export type ContextoAssistente = z.infer<typeof contextoAssistenteSchema>;
 export type EnviarMensagem = z.infer<typeof enviarMensagemSchema>;
 export type TurnoAssistenteResposta = z.infer<typeof turnoAssistenteRespostaSchema>;
+export type EtapaProgressoAssistente = z.infer<typeof etapaProgressoAssistenteSchema>;
+export type EventoProgressoAssistente = z.infer<typeof eventoProgressoAssistenteSchema>;
+export type EventoFinalAssistente = z.infer<typeof eventoFinalAssistenteSchema>;
+export type EventoErroAssistente = z.infer<typeof eventoErroAssistenteSchema>;
+export type EventoAssistenteStream = z.infer<typeof eventoAssistenteStreamSchema>;

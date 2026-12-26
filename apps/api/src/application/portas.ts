@@ -656,6 +656,25 @@ export interface PropostaHitl {
   criadoEm: string;
 }
 
+export interface ContextoMensagemAssistente {
+  rota?: string;
+  competencia?: string;
+  contaId?: number;
+  cartaoId?: number;
+}
+
+export type EtapaProgressoAssistente =
+  | "consultando_dados"
+  | "executando_ferramenta"
+  | "montando_resposta";
+
+export interface ProgressoAssistente {
+  etapa: EtapaProgressoAssistente;
+  detalhe?: string;
+}
+
+export type AoProgressoAssistente = (evento: ProgressoAssistente) => void;
+
 export interface RegistroAuditoriaIa {
   usuarioId: number;
   propostaId: number | null;
@@ -708,6 +727,16 @@ export interface AssistenteRepositorio {
     propostaId: number,
     novoStatus: Exclude<StatusPropostaHitl, "pendente">,
     executadaEm: string | null,
+  ): Promise<PropostaHitl | null>;
+  atualizarPayloadPropostaPendente(
+    ownerId: number,
+    propostaId: number,
+    dados: {
+      payloadSnapshot: Record<string, unknown>;
+      payloadHash: string;
+      resumoLegivel: string;
+      destaqueAtencao: boolean;
+    },
   ): Promise<PropostaHitl | null>;
 
   registrarAuditoria(dados: RegistroAuditoriaIa): Promise<void>;

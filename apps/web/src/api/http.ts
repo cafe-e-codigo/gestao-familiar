@@ -127,6 +127,102 @@ export async function requisitar<T>(caminho: string, opcoes: OpcoesRequisicao = 
   }
 }
 
+export interface OpcoesStreamNdjson<T> {
+  corpo?: unknown;
+  sinal?: AbortSignal;
+  tempoLimiteMs?: number;
+  validarEvento: (valor: unknown) => T | null;
+  onEvento: (evento: T) => void;
+}
+
+/**
+ * POST NDJSON incremental (stream do assistente) — `fetch`/`ReadableStream`
+ * continuam isolados em `http.ts`. Linhas inválidas são ignoradas.
+ */
+export async function requisitarStreamNdjson<T>(
+  caminho: string,
+  opcoes: OpcoesStreamNdjson<T>,
+): Promise<void> {
+  const {
+    corpo,
+    sinal,
+    tempoLimiteMs = 45_000,
+    validarEvento,
+    onEvento,
+  } = opcoes;
+  const controlador = new AbortController();
+  const relogio = setTimeout(() => controlador.abort(), tempoLimiteMs);
+  const aoAbortar = () => controlador.abort();
+  if (sinal) {
+    if (sinal.aborted) controlador.abort();
+    else sinal.addEventListener("abort", aoAbortar, { once: true });
+  }
+
+  try {
+    const resposta = await fetch(`${BASE}${caminho}`, {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        Accept: "application/x-ndjson",
+        ...(corpo !== undefined ? { "Content-Type": "application/json" } : {}),
+      },
+      body: corpo !== undefined ? JSON.stringify(corpo) : undefined,
+      signal: controlador.signal,
+    });
+
+    if (!resposta.ok) {
+      const problema = await lerProblema(resposta);
+      if (resposta.status === 401) manipulador401?.(caminho);
+      throw new ErroApi(resposta.status, problema);
+    }
+
+    if (!resposta.body) {
+      throw new ErroApi(0, null, true);
+    }
+
+    const leitor = resposta.body.getReader();
+    const decodificador = new TextDecoder();
+    let buffer = "";
+
+    const processarLinha = (linha: string) => {
+      const limpa = linha.trim();
+      if (!limpa) return;
+      let bruto: unknown;
+      try {
+        bruto = JSON.parse(limpa);
+      } catch {
+        return;
+      }
+      const evento = validarEvento(bruto);
+      if (evento !== null) onEvento(evento);
+    };
+
+    try {
+      while (true) {
+        const { value, done } = await leitor.read();
+        if (value) buffer += decodificador.decode(value, { stream: true });
+        let indice = buffer.indexOf("\n");
+        while (indice >= 0) {
+          processarLinha(buffer.slice(0, indice));
+          buffer = buffer.slice(indice + 1);
+          indice = buffer.indexOf("\n");
+        }
+        if (done) break;
+      }
+      buffer += decodificador.decode();
+      if (buffer.trim()) processarLinha(buffer);
+    } finally {
+      leitor.releaseLock();
+    }
+  } catch (erro) {
+    if (erro instanceof ErroApi) throw erro;
+    throw new ErroApi(0, null, true);
+  } finally {
+    clearTimeout(relogio);
+    sinal?.removeEventListener("abort", aoAbortar);
+  }
+}
+
 /** Upload multipart/form-data (faturas PDF/XLSX) — `fetch` permanece isolado em `http.ts`. */
 export async function requisitarMultipart<T>(
   caminho: string,

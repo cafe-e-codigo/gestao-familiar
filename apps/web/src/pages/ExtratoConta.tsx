@@ -447,7 +447,7 @@ export function ExtratoConta() {
                                 </p>
                                 {mov.faturaAgrupada && (
                                   <Link
-                                    to={`/cartoes?cartaoId=${mov.faturaAgrupada.cartaoId}&m=${encodeURIComponent(mov.faturaAgrupada.competencia)}`}
+                                    to={`/cartoes?cartao=${mov.faturaAgrupada.cartaoId}&m=${encodeURIComponent(mov.faturaAgrupada.competencia)}`}
                                     className="shrink-0 rounded-md border border-zinc-900 bg-[#fde68a] px-1.5 py-0.5 text-[10px] font-bold text-zinc-950 hover:bg-amber-300"
                                   >
                                     {mov.faturaAgrupada.quantidadeItens} itens · Ver fatura

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import type { FaturaResumo } from "orcamento-familiar-contracts";
 import { ErroApi } from "@/api/http";
 import { icones } from "@/app/icons";
@@ -54,45 +54,48 @@ export function Cartoes() {
   const { m, explicito } = useCompetencia();
   const { formatarBR, formatarCompetenciaBR, hojeCalendario } = useDate();
 
-  const location = useLocation();
-  const navigate = useNavigate();
-  const params = new URLSearchParams(location.search);
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  const [selecionadoId, setSelecionadoId] = useState<number | null>(null);
+  function lerCartaoId(params: URLSearchParams): number | null {
+    const bruto = params.get("cartao") ?? params.get("cartaoId");
+    if (!bruto) return null;
+    const id = Number(bruto);
+    return Number.isInteger(id) && id > 0 ? id : null;
+  }
 
-  useEffect(() => {
-    const valor = new URLSearchParams(location.search).get("cartaoId");
-    const id = typeof valor === "string" ? Number(valor) : NaN;
-    if (Number.isInteger(id) && id > 0) setSelecionadoId(id);
-  }, [location.search]);
-
+  const selecionadoId = lerCartaoId(searchParams);
   const cartaoSelecionado: ItemCartao | null =
     itens.find((c) => c.id === selecionadoId) ?? itens[0] ?? null;
 
   useEffect(() => {
-    if (!cartaoSelecionado || explicito) return;
+    if (!cartaoSelecionado) return;
     const compAlvo =
       cartaoSelecionado.faturaAtualCompetencia ??
       competenciaVigenteCartao(hojeCalendario(), cartaoSelecionado.diaFechamento);
-    if (compAlvo !== m) {
-      const novos = new URLSearchParams(location.search);
+    const novos = new URLSearchParams(searchParams);
+    let mudou = false;
+    if (!explicito && compAlvo !== m) {
       novos.set("m", compAlvo);
-      void navigate({ pathname: location.pathname, search: `?${novos.toString()}` }, { replace: true });
+      mudou = true;
     }
+    if (novos.get("cartao") !== String(cartaoSelecionado.id) || novos.has("cartaoId")) {
+      novos.set("cartao", String(cartaoSelecionado.id));
+      novos.delete("cartaoId");
+      mudou = true;
+    }
+    if (mudou) setSearchParams(novos, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cartaoSelecionado, explicito, m]);
 
   function selecionarCartao(cartao: ItemCartao) {
-    setSelecionadoId(cartao.id);
     const compAlvo =
       cartao.faturaAtualCompetencia ??
       competenciaVigenteCartao(hojeCalendario(), cartao.diaFechamento);
-    if (compAlvo !== m || params.get("cartaoId") !== String(cartao.id)) {
-      const novos = new URLSearchParams(location.search);
-      novos.set("cartaoId", String(cartao.id));
-      novos.set("m", compAlvo);
-      void navigate({ pathname: location.pathname, search: `?${novos.toString()}` }, { replace: true });
-    }
+    const novos = new URLSearchParams(searchParams);
+    novos.set("cartao", String(cartao.id));
+    novos.delete("cartaoId");
+    novos.set("m", compAlvo);
+    setSearchParams(novos, { replace: true });
   }
 
   const [fatura, setFatura] = useState<FaturaResumo | null>(null);

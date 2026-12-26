@@ -10,6 +10,7 @@ import {
   excluirLancamentoQuerySchema,
   idParamSchema,
   listaLancamentosQuerySchema,
+  pagarLancamentoBodySchema,
 } from "orcamento-familiar-contracts";
 import type {
   AtualizarLancamento,
@@ -18,11 +19,18 @@ import type {
   LancamentoLista as LancamentoDto,
   ListaLancamentos,
   ListaLancamentosQuery,
+  PagarLancamentoBody,
 } from "orcamento-familiar-contracts";
 import { LancamentosCasos } from "../../../application/index.js";
 import type { Ator } from "../../../application/index.js";
 import { pagina, paraLancamento } from "../mappers.js";
-import { AtorParam, ZodBody, ZodParam, ZodQuery } from "../validacao.js";
+import {
+  AtorParam,
+  ZodBody,
+  ZodBodyOpcional,
+  ZodParam,
+  ZodQuery,
+} from "../validacao.js";
 
 @Controller("lancamentos")
 export class LancamentosController {
@@ -83,8 +91,12 @@ export class LancamentosController {
 
   @Post(":id/pagar")
   @HttpCode(200)
-  async pagar(@AtorParam() ator: Ator, @ZodParam(idParamSchema) params: { id: number }): Promise<LancamentoDto> {
-    return paraLancamento(await this.casos.pagar(ator, params.id));
+  async pagar(
+    @AtorParam() ator: Ator,
+    @ZodParam(idParamSchema) params: { id: number },
+    @ZodBodyOpcional(pagarLancamentoBodySchema) body: PagarLancamentoBody,
+  ): Promise<LancamentoDto> {
+    return paraLancamento(await this.casos.pagar(ator, params.id, body.pagoEm));
   }
 
   @Post(":id/desfazer-pagamento")
